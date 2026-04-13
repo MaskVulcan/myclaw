@@ -1,3 +1,4 @@
+import type { AgentPackageInteractionMode } from "../../agent-packages/catalog-metadata.js";
 import {
   listAgentIds,
   resolveAgentDir,
@@ -11,6 +12,7 @@ import {
 } from "../../agents/tool-catalog.js";
 import { summarizeToolDescriptionText } from "../../agents/tool-description-summary.js";
 import { loadConfig } from "../../config/config.js";
+import { loadPluginManifestRegistry } from "../../plugins/manifest-registry.js";
 import { getPluginToolMeta, resolvePluginTools } from "../../plugins/tools.js";
 import {
   ErrorCodes,
@@ -36,6 +38,11 @@ type ToolCatalogGroup = {
   label: string;
   source: "core" | "plugin";
   pluginId?: string;
+  description?: string;
+  category?: string;
+  tags?: string[];
+  interactionModes?: AgentPackageInteractionMode[];
+  securitySummary?: string;
   tools: ToolCatalogEntry[];
 };
 
@@ -77,6 +84,11 @@ function buildPluginGroups(params: {
 }): ToolCatalogGroup[] {
   const workspaceDir = resolveAgentWorkspaceDir(params.cfg, params.agentId);
   const agentDir = resolveAgentDir(params.cfg, params.agentId);
+  const manifestRegistry = loadPluginManifestRegistry({
+    config: params.cfg,
+    workspaceDir,
+  });
+  const manifestByPluginId = new Map(manifestRegistry.plugins.map((record) => [record.id, record]));
   const pluginTools = resolvePluginTools({
     context: {
       config: params.cfg,
@@ -94,13 +106,19 @@ function buildPluginGroups(params: {
     const meta = getPluginToolMeta(tool);
     const pluginId = meta?.pluginId ?? "plugin";
     const groupId = `plugin:${pluginId}`;
+    const manifestRecord = manifestByPluginId.get(pluginId);
     const existing =
       groups.get(groupId) ??
       ({
         id: groupId,
-        label: pluginId,
+        label: manifestRecord?.name ?? pluginId,
         source: "plugin",
         pluginId,
+        description: manifestRecord?.description,
+        category: manifestRecord?.catalog?.category,
+        tags: manifestRecord?.catalog?.tags,
+        interactionModes: manifestRecord?.catalog?.interactionModes,
+        securitySummary: manifestRecord?.catalog?.security?.summary,
         tools: [],
       } as ToolCatalogGroup);
     existing.tools.push({

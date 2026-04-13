@@ -9,6 +9,7 @@ const searchSkillsFromClawHubMock = vi.fn();
 const installSkillFromClawHubMock = vi.fn();
 const updateSkillsFromClawHubMock = vi.fn();
 const readTrackedClawHubSkillSlugsMock = vi.fn();
+const buildSkillCatalogValidationReportMock = vi.fn();
 
 const { defaultRuntime, runtimeLogs, runtimeErrors, resetRuntimeCapture } =
   createCliRuntimeCapture();
@@ -33,6 +34,11 @@ vi.mock("../agents/skills-clawhub.js", () => ({
   readTrackedClawHubSkillSlugs: (...args: unknown[]) => readTrackedClawHubSkillSlugsMock(...args),
 }));
 
+vi.mock("../agents/skills-validation.js", () => ({
+  buildSkillCatalogValidationReport: (...args: unknown[]) =>
+    buildSkillCatalogValidationReportMock(...args),
+}));
+
 const { registerSkillsCli } = await import("./skills-cli.js");
 
 describe("skills cli commands", () => {
@@ -54,6 +60,7 @@ describe("skills cli commands", () => {
     installSkillFromClawHubMock.mockReset();
     updateSkillsFromClawHubMock.mockReset();
     readTrackedClawHubSkillSlugsMock.mockReset();
+    buildSkillCatalogValidationReportMock.mockReset();
 
     loadConfigMock.mockReturnValue({});
     resolveDefaultAgentIdMock.mockReturnValue("main");
@@ -65,6 +72,19 @@ describe("skills cli commands", () => {
     });
     updateSkillsFromClawHubMock.mockResolvedValue([]);
     readTrackedClawHubSkillSlugsMock.mockResolvedValue([]);
+    buildSkillCatalogValidationReportMock.mockReturnValue({
+      workspaceDir: "/tmp/workspace",
+      managedSkillsDir: "/tmp/managed-skills",
+      summary: {
+        total: 0,
+        pass: 0,
+        warn: 0,
+        fail: 0,
+        warningCount: 0,
+        errorCount: 0,
+      },
+      skills: [],
+    });
   });
 
   it("searches ClawHub skills from the native CLI", async () => {
@@ -135,5 +155,42 @@ describe("skills cli commands", () => {
       true,
     );
     expect(runtimeErrors).toEqual([]);
+  });
+
+  it("validates skill catalog metadata and exits non-zero on failures", async () => {
+    buildSkillCatalogValidationReportMock.mockReturnValue({
+      workspaceDir: "/tmp/workspace",
+      managedSkillsDir: "/tmp/managed-skills",
+      summary: {
+        total: 1,
+        pass: 0,
+        warn: 0,
+        fail: 1,
+        warningCount: 0,
+        errorCount: 1,
+      },
+      skills: [
+        {
+          name: "calendar",
+          skillKey: "calendar",
+          description: "Calendar tools",
+          filePath: "/tmp/workspace/skills/calendar/SKILL.md",
+          source: "workspace",
+          issues: [
+            {
+              level: "error",
+              field: "description",
+              message: "missing skill description",
+            },
+          ],
+          status: "fail",
+        },
+      ],
+    });
+
+    await expect(runCommand(["skills", "validate"])).rejects.toThrow("__exit__:1");
+
+    expect(runtimeLogs.some((line) => line.includes("Skill Catalog Validation"))).toBe(true);
+    expect(runtimeLogs.some((line) => line.includes("missing skill description"))).toBe(true);
   });
 });

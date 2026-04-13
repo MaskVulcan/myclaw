@@ -24,10 +24,12 @@ export const promptYesNo = vi.fn();
 export const installPluginFromNpmSpec = vi.fn();
 export const installPluginFromPath = vi.fn();
 export const installPluginFromClawHub = vi.fn();
+export const searchPluginsFromClawHub = vi.fn();
 export const parseClawHubPluginSpec = vi.fn();
 export const installHooksFromNpmSpec = vi.fn();
 export const installHooksFromPath = vi.fn();
 export const recordHookInstall = vi.fn();
+export const buildPluginCatalogValidationReport = vi.fn();
 
 const { defaultRuntime, runtimeLogs, runtimeErrors, resetRuntimeCapture } =
   createCliRuntimeCapture();
@@ -120,12 +122,18 @@ vi.mock("../plugins/clawhub.js", () => ({
     VERSION_NOT_FOUND: "version_not_found",
   },
   installPluginFromClawHub: (...args: unknown[]) => installPluginFromClawHub(...args),
+  searchPluginsFromClawHub: (...args: unknown[]) => searchPluginsFromClawHub(...args),
   formatClawHubSpecifier: ({ name, version }: { name: string; version?: string }) =>
     `clawhub:${name}${version ? `@${version}` : ""}`,
 }));
 
 vi.mock("../infra/clawhub.js", () => ({
   parseClawHubPluginSpec: (...args: unknown[]) => parseClawHubPluginSpec(...args),
+}));
+
+vi.mock("../plugins/validation.js", () => ({
+  buildPluginCatalogValidationReport: (...args: unknown[]) =>
+    buildPluginCatalogValidationReport(...args),
 }));
 
 const { registerPluginsCli } = await import("./plugins-cli.js");
@@ -158,10 +166,12 @@ export function resetPluginsCliTestState() {
   installPluginFromNpmSpec.mockReset();
   installPluginFromPath.mockReset();
   installPluginFromClawHub.mockReset();
+  searchPluginsFromClawHub.mockReset();
   parseClawHubPluginSpec.mockReset();
   installHooksFromNpmSpec.mockReset();
   installHooksFromPath.mockReset();
   recordHookInstall.mockReset();
+  buildPluginCatalogValidationReport.mockReset();
 
   loadConfig.mockReturnValue({} as OpenClawConfig);
   readConfigFileSnapshot.mockResolvedValue({
@@ -227,6 +237,7 @@ export function resetPluginsCliTestState() {
     ok: false,
     error: "clawhub install disabled in test",
   });
+  searchPluginsFromClawHub.mockResolvedValue([]);
   parseClawHubPluginSpec.mockReturnValue(null);
   installHooksFromPath.mockResolvedValue({
     ok: false,
@@ -237,4 +248,17 @@ export function resetPluginsCliTestState() {
     error: "hook npm install disabled in test",
   });
   recordHookInstall.mockImplementation((cfg: OpenClawConfig) => cfg);
+  buildPluginCatalogValidationReport.mockReturnValue({
+    workspaceDir: "/tmp/workspace",
+    diagnostics: [],
+    summary: {
+      total: 0,
+      pass: 0,
+      warn: 0,
+      fail: 0,
+      warningCount: 0,
+      errorCount: 0,
+    },
+    plugins: [],
+  });
 }

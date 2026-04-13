@@ -1,5 +1,10 @@
 import fs from "node:fs";
 import path from "node:path";
+import {
+  parseAgentPackageCatalogMetadata,
+  type AgentPackageCatalogIssue,
+  type AgentPackageCatalogMetadata,
+} from "../agent-packages/catalog-metadata.js";
 import { MANIFEST_KEY } from "../compat/legacy-names.js";
 import { matchBoundaryFileOpenFailure, openBoundaryFileSync } from "../infra/boundary-file-read.js";
 import { isRecord } from "../utils.js";
@@ -41,6 +46,8 @@ export type PluginManifest = {
   description?: string;
   version?: string;
   uiHints?: Record<string, PluginConfigUiHint>;
+  catalog?: AgentPackageCatalogMetadata;
+  catalogIssues?: AgentPackageCatalogIssue[];
   /**
    * Static capability ownership snapshot used for manifest-driven discovery,
    * compat wiring, and contract coverage without importing plugin runtime.
@@ -299,6 +306,9 @@ export function loadPluginManifest(
   const skills = normalizeStringList(raw.skills);
   const contracts = normalizeManifestContracts(raw.contracts);
   const channelConfigs = normalizeChannelConfigs(raw.channelConfigs);
+  const catalogResult = parseAgentPackageCatalogMetadata(raw.catalog, {
+    fieldPrefix: "catalog",
+  });
 
   let uiHints: Record<string, PluginConfigUiHint> | undefined;
   if (isRecord(raw.uiHints)) {
@@ -326,6 +336,8 @@ export function loadPluginManifest(
       description,
       version,
       uiHints,
+      catalog: catalogResult.metadata,
+      ...(catalogResult.issues.length > 0 ? { catalogIssues: catalogResult.issues } : {}),
       contracts,
       channelConfigs,
     },
