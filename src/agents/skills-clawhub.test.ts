@@ -11,6 +11,7 @@ const searchClawHubSkillsMock = vi.fn();
 const withExtractedArchiveRootMock = vi.fn();
 const installPackageDirMock = vi.fn();
 const fileExistsMock = vi.fn();
+const evaluateInstallScanPolicyMock = vi.fn();
 
 vi.mock("../infra/clawhub.js", () => ({
   fetchClawHubSkillDetail: fetchClawHubSkillDetailMock,
@@ -32,6 +33,10 @@ vi.mock("../infra/archive.js", () => ({
   fileExists: fileExistsMock,
 }));
 
+vi.mock("../security/install-scan-policy.js", () => ({
+  evaluateInstallScanPolicy: (...args: unknown[]) => evaluateInstallScanPolicyMock(...args),
+}));
+
 const { installSkillFromClawHub, searchSkillsFromClawHub, updateSkillsFromClawHub } =
   await import("./skills-clawhub.js");
 
@@ -45,9 +50,22 @@ describe("skills-clawhub", () => {
     withExtractedArchiveRootMock.mockReset();
     installPackageDirMock.mockReset();
     fileExistsMock.mockReset();
+    evaluateInstallScanPolicyMock.mockReset();
 
     resolveClawHubBaseUrlMock.mockReturnValue("https://clawhub.ai");
     fileExistsMock.mockImplementation(async (input: string) => input.endsWith("SKILL.md"));
+    evaluateInstallScanPolicyMock.mockResolvedValue({
+      source: {
+        kind: "skill",
+        name: "agentreceipt",
+        origin: "https://clawhub.ai",
+        trustLevel: "trusted",
+      },
+      summary: null,
+      verdict: "safe",
+      decision: "allow",
+      warnings: [],
+    });
     fetchClawHubSkillDetailMock.mockResolvedValue({
       skill: {
         slug: "agentreceipt",
@@ -97,6 +115,33 @@ describe("skills-clawhub", () => {
       version: "1.0.0",
       targetDir: "/tmp/workspace/skills/agentreceipt",
     });
+  });
+
+  it("blocks install when the extracted skill fails the trust policy", async () => {
+    evaluateInstallScanPolicyMock.mockResolvedValueOnce({
+      source: {
+        kind: "skill",
+        name: "agentreceipt",
+        origin: "https://clawhub.ai",
+        trustLevel: "trusted",
+      },
+      summary: null,
+      verdict: "dangerous",
+      decision: "block",
+      warnings: [],
+      blockMessage: 'Blocked skill "agentreceipt": dangerous code patterns detected.',
+    });
+
+    const result = await installSkillFromClawHub({
+      workspaceDir: "/tmp/workspace",
+      slug: "agentreceipt",
+    });
+
+    expect(result).toEqual({
+      ok: false,
+      error: 'Blocked skill "agentreceipt": dangerous code patterns detected.',
+    });
+    expect(installPackageDirMock).not.toHaveBeenCalled();
   });
 
   describe("legacy tracked slugs remain updatable", () => {

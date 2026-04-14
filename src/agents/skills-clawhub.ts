@@ -13,6 +13,10 @@ import {
 import { withExtractedArchiveRoot } from "../infra/install-flow.js";
 import { installPackageDir } from "../infra/install-package-dir.js";
 import { resolveSafeInstallDir } from "../infra/install-safe-path.js";
+import {
+  evaluateInstallScanPolicy,
+  type InstallTrustLevel,
+} from "../security/install-scan-policy.js";
 
 const DOT_DIR = ".clawhub";
 const LEGACY_DOT_DIR = ".clawdhub";
@@ -60,6 +64,7 @@ export type UpdateClawHubSkillResult =
 
 type Logger = {
   info?: (message: string) => void;
+  warn?: (message: string) => void;
 };
 
 const VALID_SLUG_PATTERN = /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/i;
@@ -246,9 +251,29 @@ async function installExtractedSkill(params: {
   slug: string;
   extractedRoot: string;
   mode: "install" | "update";
+  sourceOrigin: string;
+  trustLevel: InstallTrustLevel;
   logger?: Logger;
 }): Promise<{ ok: true; targetDir: string } | { ok: false; error: string }> {
   await ensureSkillRoot(params.extractedRoot);
+  const scanReport = await evaluateInstallScanPolicy({
+    rootDir: params.extractedRoot,
+    source: {
+      kind: "skill",
+      name: params.slug,
+      origin: params.sourceOrigin,
+      trustLevel: params.trustLevel,
+    },
+  });
+  for (const warning of scanReport.warnings) {
+    params.logger?.warn?.(warning);
+  }
+  if (scanReport.decision === "block") {
+    return {
+      ok: false,
+      error: scanReport.blockMessage ?? `Blocked skill "${params.slug}" install`,
+    };
+  }
   const targetDir = resolveSkillInstallDir(params.workspaceDir, params.slug);
   const install = await installPackageDir({
     sourceDir: params.extractedRoot,
@@ -264,6 +289,10 @@ async function installExtractedSkill(params: {
     return install;
   }
   return { ok: true, targetDir };
+}
+
+function resolveClawHubTrustLevel(baseUrl?: string): InstallTrustLevel {
+  return resolveClawHubBaseUrl(baseUrl) === resolveClawHubBaseUrl() ? "trusted" : "community";
 }
 
 async function performClawHubSkillInstall(
@@ -284,6 +313,8 @@ async function performClawHubSkillInstall(
     }
 
     params.logger?.info?.(`Downloading ${params.slug}@${version} from ClawHub…`);
+    const sourceOrigin = resolveClawHubBaseUrl(params.baseUrl);
+    const trustLevel = resolveClawHubTrustLevel(params.baseUrl);
     const archive = await downloadClawHubSkillArchive({
       slug: params.slug,
       version,
@@ -301,6 +332,8 @@ async function performClawHubSkillInstall(
             slug: params.slug,
             extractedRoot: rootDir,
             mode: params.force ? "update" : "install",
+            sourceOrigin,
+            trustLevel,
             logger: params.logger,
           }),
       });
@@ -311,7 +344,7 @@ async function performClawHubSkillInstall(
       const installedAt = Date.now();
       await writeClawHubSkillOrigin(install.targetDir, {
         version: 1,
-        registry: resolveClawHubBaseUrl(params.baseUrl),
+        registry: sourceOrigin,
         slug: params.slug,
         installedVersion: version,
         installedAt,

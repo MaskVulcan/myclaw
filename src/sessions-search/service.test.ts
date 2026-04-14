@@ -5,9 +5,10 @@ const hoisted = vi.hoisted(() => ({
   loadSessionStore: vi.fn(),
   getActiveMemorySearchManager: vi.fn(),
   resolveAgentWorkspaceDir: vi.fn(),
-  loadKnowledgeReviewRecord: vi.fn(),
+  loadKnowledgeReviewRecordSync: vi.fn(),
   readSessionTitleFieldsFromTranscript: vi.fn(),
   readSessionPreviewItemsFromTranscript: vi.fn(),
+  readSessionMessages: vi.fn(),
 }));
 
 vi.mock("../config/sessions.js", async (importOriginal) => {
@@ -32,7 +33,8 @@ vi.mock("../agents/knowledge-review-store.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../agents/knowledge-review-store.js")>();
   return {
     ...actual,
-    loadKnowledgeReviewRecord: (...args: unknown[]) => hoisted.loadKnowledgeReviewRecord(...args),
+    loadKnowledgeReviewRecordSync: (...args: unknown[]) =>
+      hoisted.loadKnowledgeReviewRecordSync(...args),
   };
 });
 
@@ -44,6 +46,7 @@ vi.mock("../gateway/session-utils.js", async (importOriginal) => {
       hoisted.readSessionTitleFieldsFromTranscript(...args),
     readSessionPreviewItemsFromTranscript: (...args: unknown[]) =>
       hoisted.readSessionPreviewItemsFromTranscript(...args),
+    readSessionMessages: (...args: unknown[]) => hoisted.readSessionMessages(...args),
   };
 });
 
@@ -57,9 +60,10 @@ describe("sessions-search service", () => {
     hoisted.loadSessionStore.mockReset();
     hoisted.getActiveMemorySearchManager.mockReset();
     hoisted.resolveAgentWorkspaceDir.mockReset();
-    hoisted.loadKnowledgeReviewRecord.mockReset();
+    hoisted.loadKnowledgeReviewRecordSync.mockReset();
     hoisted.readSessionTitleFieldsFromTranscript.mockReset();
     hoisted.readSessionPreviewItemsFromTranscript.mockReset();
+    hoisted.readSessionMessages.mockReset();
 
     hoisted.resolveSessionStoreTargets.mockReturnValue([
       { agentId: "main", storePath: "/tmp/sessions-main.json" },
@@ -77,12 +81,48 @@ describe("sessions-search service", () => {
       },
     });
     hoisted.resolveAgentWorkspaceDir.mockReturnValue("/tmp/workspace-main");
-    hoisted.readSessionTitleFieldsFromTranscript.mockReturnValue({
-      firstUserMessage: "Fallback first user",
-      lastMessagePreview: "Fallback last preview",
+    hoisted.readSessionTitleFieldsFromTranscript.mockImplementation((sessionId: string) => {
+      if (sessionId === "session-2") {
+        return {
+          firstUserMessage: "Fallback first user",
+          lastMessagePreview: "Fallback last preview",
+        };
+      }
+      return {
+        firstUserMessage: "Roadmap kickoff",
+        lastMessagePreview: "Roadmap plan ready",
+      };
     });
-    hoisted.readSessionPreviewItemsFromTranscript.mockReturnValue([{ text: "fallback preview" }]);
-    hoisted.loadKnowledgeReviewRecord.mockImplementation(async (_workspaceDir, sessionId) => {
+    hoisted.readSessionPreviewItemsFromTranscript.mockImplementation((sessionId: string) => {
+      if (sessionId === "session-2") {
+        return [{ text: "fallback preview" }];
+      }
+      return [{ text: "roadmap preview" }];
+    });
+    hoisted.readSessionMessages.mockImplementation((sessionId: string) => {
+      if (sessionId === "session-2") {
+        return [
+          {
+            role: "user",
+            content: "fallback cleanup plan",
+            __openclaw: { seq: 3 },
+          },
+        ];
+      }
+      return [
+        {
+          role: "user",
+          content: "roadmap implementation plan",
+          __openclaw: { seq: 1 },
+        },
+        {
+          role: "assistant",
+          content: "roadmap status update",
+          __openclaw: { seq: 2 },
+        },
+      ];
+    });
+    hoisted.loadKnowledgeReviewRecordSync.mockImplementation((_workspaceDir, sessionId) => {
       if (sessionId === "session-1") {
         return {
           schemaVersion: 1,
@@ -155,12 +195,12 @@ describe("sessions-search service", () => {
     ({ searchSessions } = await import("./service.js"));
   });
 
-  it("groups transcript hits by session and enriches them with review records", async () => {
+  it("merges semantic hits with review metadata and transcript decorations", async () => {
     const result = await searchSessions({
       cfg: {} as never,
       query: "roadmap",
       maxResults: 5,
-      maxHitsPerSession: 2,
+      maxHitsPerSession: 3,
       requesterSessionKey: "agent:main:main",
     });
 
@@ -173,42 +213,39 @@ describe("sessions-search service", () => {
       summary: "Roadmap summary",
       previewItems: ["review preview"],
       tags: ["roadmap", "search"],
-      hitCount: 2,
       maxScore: 0.92,
     });
-    expect(result.results[0]?.hits).toEqual([
-      expect.objectContaining({
-        path: "sessions/session-1.jsonl",
-        citation: "sessions/session-1.jsonl:1-1",
-        score: 0.92,
-      }),
-      expect.objectContaining({
-        path: "sessions/session-1.jsonl",
-        citation: "sessions/session-1.jsonl:2-2",
-        score: 0.83,
-      }),
-    ]);
+    expect(result.results[0]?.hitCount).toBeGreaterThanOrEqual(2);
+    expect(result.results[0]?.hits).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          backend: "semantic-memory",
+          citation: "sessions/session-1.jsonl:1-1",
+          score: 0.92,
+        }),
+        expect.objectContaining({
+          backend: "knowledge-review",
+          citation: expect.stringContaining("#title"),
+        }),
+      ]),
+    );
     expect(result.results[1]).toMatchObject({
       sessionKey: "agent:main:other",
       title: "Fallback first user",
       previewItems: ["fallback preview"],
-      hitCount: 1,
-    });
-    expect(hoisted.getActiveMemorySearchManager).toHaveBeenCalledWith({
-      cfg: {},
-      agentId: "main",
+      maxScore: 0.71,
     });
     expect(searchMock).toHaveBeenCalledWith(
       "roadmap",
       expect.objectContaining({
-        maxResults: 40,
+        maxResults: 60,
         sessionKey: "agent:main:main",
         sources: ["sessions"],
       }),
     );
   });
 
-  it("returns a disabled result when session search is not configured", async () => {
+  it("falls back to transcript lexical search when semantic sessions search is unavailable", async () => {
     hoisted.getActiveMemorySearchManager.mockResolvedValueOnce({
       manager: {
         status: () => ({ sources: ["memory"] }),
@@ -218,16 +255,26 @@ describe("sessions-search service", () => {
 
     const result = await searchSessions({
       cfg: {} as never,
-      query: "roadmap",
+      query: "fallback",
+      maxResults: 5,
+      maxHitsPerSession: 3,
     });
 
-    expect(result.disabled).toBe(true);
-    expect(result.results).toEqual([]);
-    expect(result.warnings).toEqual([
-      {
-        agentId: "main",
-        message: "sessions source is not enabled for memory search",
-      },
-    ]);
+    expect(result.disabled).toBe(false);
+    expect(result.warnings).toEqual([]);
+    expect(result.results).toHaveLength(1);
+    expect(result.results[0]).toMatchObject({
+      sessionKey: "agent:main:other",
+      title: "Fallback first user",
+    });
+    expect(result.results[0]?.hits).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          backend: "transcript-lexical",
+          source: "transcript",
+          citation: "sessions/session-2.jsonl:3-3",
+        }),
+      ]),
+    );
   });
 });

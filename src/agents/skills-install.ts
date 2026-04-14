@@ -3,7 +3,10 @@ import path from "node:path";
 import type { OpenClawConfig } from "../config/config.js";
 import { resolveBrewExecutable } from "../infra/brew.js";
 import { runCommandWithTimeout, type CommandOptions } from "../process/exec.js";
-import { scanDirectoryWithSummary } from "../security/skill-scanner.js";
+import {
+  evaluateInstallScanPolicy,
+  type InstallTrustLevel,
+} from "../security/install-scan-policy.js";
 import { resolveUserPath } from "../utils.js";
 import { installDownloadSpec } from "./skills-install-download.js";
 import { formatInstallFailureMessage } from "./skills-install-output.js";
@@ -43,45 +46,17 @@ function withWarnings(result: SkillInstallResult, warnings: string[]): SkillInst
   };
 }
 
-function formatScanFindingDetail(
-  rootDir: string,
-  finding: { message: string; file: string; line: number },
-): string {
-  const relativePath = path.relative(rootDir, finding.file);
-  const filePath =
-    relativePath && relativePath !== "." && !relativePath.startsWith("..")
-      ? relativePath
-      : path.basename(finding.file);
-  return `${finding.message} (${filePath}:${finding.line})`;
-}
-
-async function collectSkillInstallScanWarnings(entry: SkillEntry): Promise<string[]> {
-  const warnings: string[] = [];
-  const skillName = entry.skill.name;
-  const skillDir = path.resolve(entry.skill.baseDir);
-
-  try {
-    const summary = await scanDirectoryWithSummary(skillDir);
-    if (summary.critical > 0) {
-      const criticalDetails = summary.findings
-        .filter((finding) => finding.severity === "critical")
-        .map((finding) => formatScanFindingDetail(skillDir, finding))
-        .join("; ");
-      warnings.push(
-        `WARNING: Skill "${skillName}" contains dangerous code patterns: ${criticalDetails}`,
-      );
-    } else if (summary.warn > 0) {
-      warnings.push(
-        `Skill "${skillName}" has ${summary.warn} suspicious code pattern(s). Run "openclaw security audit --deep" for details.`,
-      );
-    }
-  } catch (err) {
-    warnings.push(
-      `Skill "${skillName}" code safety scan failed (${String(err)}). Installation continues; run "openclaw security audit --deep" after install.`,
-    );
+function resolveSkillSourceTrustLevel(source: string): InstallTrustLevel {
+  switch (source) {
+    case "openclaw-bundled":
+    case "openclaw-managed":
+    case "openclaw-extra":
+      return "trusted";
+    case "openclaw-workspace":
+      return "local";
+    default:
+      return "community";
   }
-
-  return warnings;
 }
 
 function resolveInstallId(spec: SkillInstallSpec, index: number): string {
@@ -439,8 +414,18 @@ export async function installSkill(params: SkillInstallRequest): Promise<SkillIn
   }
 
   const spec = findInstallSpec(entry, params.installId);
-  const warnings = await collectSkillInstallScanWarnings(entry);
   const skillSource = entry.skill.sourceInfo?.source?.trim() || "unknown";
+  const trustLevel = resolveSkillSourceTrustLevel(skillSource);
+  const scanReport = await evaluateInstallScanPolicy({
+    rootDir: path.resolve(entry.skill.baseDir),
+    source: {
+      kind: "skill",
+      name: params.skillName,
+      origin: skillSource,
+      trustLevel,
+    },
+  });
+  const warnings = [...scanReport.warnings];
 
   // Warn when install is triggered from a non-bundled source.
   // Workspace/project/personal agent skills can contain attacker-controlled metadata.
@@ -448,6 +433,18 @@ export async function installSkill(params: SkillInstallRequest): Promise<SkillIn
   if (!trustedInstallSources.has(skillSource)) {
     warnings.push(
       `WARNING: Skill "${params.skillName}" install triggered from non-bundled source "${skillSource}". Verify the install recipe is trusted.`,
+    );
+  }
+  if (scanReport.decision === "block") {
+    return withWarnings(
+      {
+        ok: false,
+        message: scanReport.blockMessage ?? `Blocked skill install: ${params.skillName}`,
+        stdout: "",
+        stderr: "",
+        code: null,
+      },
+      warnings,
     );
   }
   if (!spec) {

@@ -26,7 +26,7 @@ export function createSessionsSearchTool(opts?: {
     label: "Session Search",
     name: "sessions_search",
     description:
-      "Search indexed session transcripts and review summaries for prior work, then follow up with sessions_history on the matching session when needed.",
+      "Search prior work across semantic session recall, knowledge reviews, and transcript lexical matches, then follow up with sessions_history on the matching session when needed.",
     parameters: SessionsSearchToolSchema,
     execute: async (_toolCallId, args) => {
       const params = args as Record<string, unknown>;

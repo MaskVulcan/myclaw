@@ -72,7 +72,7 @@ describe("installSkill code safety scanning", () => {
     });
   });
 
-  it("adds detailed warnings for critical findings and continues install", async () => {
+  it("blocks install when dangerous findings are detected", async () => {
     await withWorkspaceCase(async ({ workspaceDir }) => {
       const skillDir = await writeInstallableSkill(workspaceDir, "danger-skill");
       scanDirectoryWithSummaryMock.mockResolvedValue({
@@ -98,11 +98,9 @@ describe("installSkill code safety scanning", () => {
         installId: "deps",
       });
 
-      expect(result.ok).toBe(true);
-      expect(result.warnings?.some((warning) => warning.includes("dangerous code patterns"))).toBe(
-        true,
-      );
-      expect(result.warnings?.some((warning) => warning.includes("runner.js:1"))).toBe(true);
+      expect(result.ok).toBe(false);
+      expect(result.message).toContain("dangerous code patterns");
+      expect(result.message).toContain("runner.js:1");
     });
   });
 

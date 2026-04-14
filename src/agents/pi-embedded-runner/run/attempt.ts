@@ -172,6 +172,7 @@ import {
 } from "./compaction-timeout.js";
 import { pruneProcessedHistoryImages } from "./history-image-prune.js";
 import { detectAndLoadPromptImages } from "./images.js";
+import { preprocessPromptContextReferences } from "./prompt-context-references.js";
 import type { EmbeddedRunAttemptParams, EmbeddedRunAttemptResult } from "./types.js";
 
 export {
@@ -1380,6 +1381,20 @@ export async function runEmbeddedAttempt(
               `hooks: applied prependSystemContext/appendSystemContext (${prependSystemLen}+${appendSystemLen} chars)`,
             );
           }
+        }
+
+        const promptContextResult = await preprocessPromptContextReferences({
+          prompt: effectivePrompt,
+          cwd: effectiveWorkspace,
+          allowedRoot:
+            sandbox?.enabled || effectiveFsWorkspaceOnly ? effectiveWorkspace : undefined,
+          tokenBudget: params.contextTokenBudget,
+        });
+        if (promptContextResult.prompt !== effectivePrompt) {
+          effectivePrompt = promptContextResult.prompt;
+          log.debug(
+            `prompt context references: expanded=${promptContextResult.expanded} blocked=${promptContextResult.blocked} refs=${promptContextResult.references.length} tokens=${promptContextResult.injectedTokens}`,
+          );
         }
 
         log.debug(`embedded run prompt start: runId=${params.runId} sessionId=${params.sessionId}`);
