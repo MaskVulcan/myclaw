@@ -191,4 +191,29 @@ describe("createAcpDispatchDeliveryCoordinator", () => {
 
     expect(onReplyStart).not.toHaveBeenCalled();
   });
+
+  it("suppresses reply lifecycle and payload delivery when user delivery is disabled", async () => {
+    const dispatcher = createDispatcher();
+    const onReplyStart = vi.fn(async () => {});
+    const coordinator = createAcpDispatchDeliveryCoordinator({
+      cfg: createAcpTestConfig(),
+      ctx: buildTestCtx({
+        Provider: "discord",
+        Surface: "discord",
+        SessionKey: "agent:codex-acp:session-1",
+      }),
+      dispatcher,
+      inboundAudio: false,
+      suppressUserDelivery: true,
+      shouldRouteToOriginating: false,
+      onReplyStart,
+    });
+
+    const delivered = await coordinator.deliver("final", { text: "hello" });
+    await coordinator.startReplyLifecycle();
+
+    expect(delivered).toBe(false);
+    expect(onReplyStart).not.toHaveBeenCalled();
+    expect(dispatcher.sendFinalReply).not.toHaveBeenCalled();
+  });
 });

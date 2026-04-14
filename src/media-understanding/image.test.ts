@@ -37,9 +37,13 @@ vi.mock("@mariozechner/pi-ai", async (importOriginal) => {
   };
 });
 
-vi.mock("../agents/models-config.js", () => ({
-  ensureOpenClawModelsJson: ensureOpenClawModelsJsonMock,
-}));
+vi.mock("../agents/models-config.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../agents/models-config.js")>();
+  return {
+    ...actual,
+    ensureOpenClawModelsJson: ensureOpenClawModelsJsonMock,
+  };
+});
 
 vi.mock("../agents/model-auth.js", () => ({
   getApiKeyForModel: getApiKeyForModelMock,
@@ -72,9 +76,13 @@ describe("describeImageWithModel", () => {
         complete: completeMock,
       };
     });
-    vi.doMock("../agents/models-config.js", () => ({
-      ensureOpenClawModelsJson: ensureOpenClawModelsJsonMock,
-    }));
+    vi.doMock("../agents/models-config.js", async (importOriginal) => {
+      const actual = await importOriginal<typeof import("../agents/models-config.js")>();
+      return {
+        ...actual,
+        ensureOpenClawModelsJson: ensureOpenClawModelsJsonMock,
+      };
+    });
     vi.doMock("../agents/model-auth.js", () => ({
       getApiKeyForModel: getApiKeyForModelMock,
       resolveApiKeyForProvider: resolveApiKeyForProviderMock,

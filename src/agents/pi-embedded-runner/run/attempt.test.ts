@@ -13,14 +13,21 @@ import { buildAgentSystemPrompt } from "../../system-prompt.js";
 import { buildEmbeddedSystemPrompt } from "../system-prompt.js";
 import {
   buildAfterTurnRuntimeContext,
+  buildKimiSimpleInfoPrefetchSearchQueries,
+  buildKimiSimpleInfoSearchQuery,
+  buildPrefetchedKimiSimpleInfoContext,
   buildSessionsYieldContextMessage,
   composeSystemPromptWithHookContext,
   persistSessionsYieldContextMessage,
   prependSystemPromptAddition,
   queueSessionsYieldInterruptMessage,
   resolveAttemptFsWorkspaceOnly,
+  resolveUnknownToolGuardThreshold,
   resolvePromptBuildHookResult,
   resolvePromptModeForSession,
+  scoreKimiSimpleInfoNewsSearchHit,
+  shouldPrefetchSimpleInfoWebContext,
+  shouldRestrictKimiToolsToWebOnly,
   stripSessionsYieldArtifacts,
   shouldInjectHeartbeatPrompt,
   decodeHtmlEntitiesInObject,
@@ -428,13 +435,32 @@ describe("resolveAttemptFsWorkspaceOnly", () => {
     ).toBe(false);
   });
 });
+
+describe("resolveUnknownToolGuardThreshold", () => {
+  it("returns undefined when loop detection is disabled", () => {
+    expect(resolveUnknownToolGuardThreshold({ enabled: false, unknownToolThreshold: 4 })).toBe(
+      undefined,
+    );
+    expect(resolveUnknownToolGuardThreshold(undefined)).toBe(undefined);
+  });
+
+  it("uses the default threshold when loop detection is enabled without an override", () => {
+    expect(resolveUnknownToolGuardThreshold({ enabled: true })).toBe(10);
+  });
+
+  it("uses the configured threshold override when provided", () => {
+    expect(resolveUnknownToolGuardThreshold({ enabled: true, unknownToolThreshold: 4 })).toBe(4);
+  });
+});
 describe("wrapStreamFnTrimToolCallNames", () => {
   async function invokeWrappedStream(
     baseFn: (...args: never[]) => unknown,
     allowedToolNames?: Set<string>,
+    guardOptions?: { unknownToolThreshold?: number },
   ) {
     return await invokeWrappedTestStream(
-      (innerBaseFn) => wrapStreamFnTrimToolCallNames(innerBaseFn as never, allowedToolNames),
+      (innerBaseFn) =>
+        wrapStreamFnTrimToolCallNames(innerBaseFn as never, allowedToolNames, guardOptions),
       baseFn,
     );
   }
@@ -579,6 +605,133 @@ describe("wrapStreamFnTrimToolCallNames", () => {
 
     expect(finalToolCall.name).toBe("graph.search");
     expect(result).toBe(finalMessage);
+  });
+
+  it("rewrites repeated unavailable tool calls into plain assistant text after the threshold", async () => {
+    const baseFn = vi.fn(() =>
+      createFakeStream({
+        events: [],
+        resultMessage: {
+          role: "assistant",
+          content: [{ type: "toolCall", name: " exec ", arguments: { command: "echo eleven" } }],
+        },
+      }),
+    );
+    const wrappedFn = wrapStreamFnTrimToolCallNames(baseFn as never, new Set(["read"]), {
+      unknownToolThreshold: 10,
+    });
+
+    for (let i = 0; i < 10; i += 1) {
+      const stream = await Promise.resolve(wrappedFn({} as never, {} as never, {} as never));
+      const result = await stream.result();
+      expect(result).toMatchObject({
+        role: "assistant",
+        content: [{ type: "toolCall", name: "exec" }],
+      });
+    }
+
+    const blockedStream = await Promise.resolve(wrappedFn({} as never, {} as never, {} as never));
+    const blockedResult = (await blockedStream.result()) as {
+      role: string;
+      content: Array<{ type: string; text?: string }>;
+    };
+
+    expect(blockedResult.role).toBe("assistant");
+    expect(blockedResult.content).toEqual([
+      expect.objectContaining({
+        type: "text",
+        text: expect.stringContaining('"exec"'),
+      }),
+    ]);
+  });
+
+  it("leaves repeated unavailable tool calls alone when the unknown-tool guard is disabled", async () => {
+    const baseFn = vi.fn(() =>
+      createFakeStream({
+        events: [],
+        resultMessage: {
+          role: "assistant",
+          content: [{ type: "toolCall", name: " exec ", arguments: { command: "echo eleven" } }],
+        },
+      }),
+    );
+    const wrappedFn = wrapStreamFnTrimToolCallNames(baseFn as never, new Set(["read"]));
+
+    for (let i = 0; i < 11; i += 1) {
+      const stream = await Promise.resolve(wrappedFn({} as never, {} as never, {} as never));
+      const result = await stream.result();
+      expect(result).toMatchObject({
+        role: "assistant",
+        content: [{ type: "toolCall", name: "exec" }],
+      });
+    }
+  });
+
+  it("does not count partial tool-call deltas as separate unavailable-tool retries", async () => {
+    const partialToolCall = { type: "toolCall", name: " exec " };
+    const messageToolCall = { type: "toolCall", name: " exec " };
+    const finalToolCall = { type: "toolCall", name: " exec " };
+    const event = {
+      type: "toolcall_delta",
+      partial: { role: "assistant", content: [partialToolCall] },
+      message: { role: "assistant", content: [messageToolCall] },
+    };
+    const { baseFn } = createEventStream({ event, finalToolCall });
+
+    const stream = await invokeWrappedStream(baseFn, new Set(["read"]), {
+      unknownToolThreshold: 1,
+    });
+
+    for await (const _item of stream) {
+      // drain
+    }
+    const result = (await stream.result()) as {
+      content: Array<{ type: string; text?: string; name?: string }>;
+    };
+
+    expect(partialToolCall.name).toBe("exec");
+    expect(messageToolCall.name).toBe("exec");
+    expect(result.content).toEqual([expect.objectContaining({ type: "toolCall", name: "exec" })]);
+  });
+
+  it("does not reset the unavailable-tool streak on partial-only stream chunks", async () => {
+    const baseFn = vi.fn(() =>
+      createFakeStream({
+        events: [
+          {
+            type: "toolcall_delta",
+            partial: { role: "assistant", content: [{ type: "toolCall", name: " exec " }] },
+          },
+        ],
+        resultMessage: {
+          role: "assistant",
+          content: [{ type: "toolCall", name: " exec ", arguments: { command: "echo retry" } }],
+        },
+      }),
+    );
+    const wrappedFn = wrapStreamFnTrimToolCallNames(baseFn as never, new Set(["read"]), {
+      unknownToolThreshold: 1,
+    });
+
+    const firstStream = await Promise.resolve(wrappedFn({} as never, {} as never, {} as never));
+    await firstStream.result();
+
+    const secondStream = await Promise.resolve(wrappedFn({} as never, {} as never, {} as never));
+    for await (const _item of secondStream) {
+      // drain
+    }
+    const secondResult = (await secondStream.result()) as {
+      role: string;
+      content: Array<{ type: string; text?: string; name?: string }>;
+    };
+
+    expect(secondResult.role).toBe("assistant");
+    expect(secondResult.content).toEqual([
+      expect.objectContaining({
+        type: "text",
+        text: expect.stringContaining('"exec"'),
+      }),
+    ]);
   });
 
   it("infers tool names from malformed toolCallId variants when allowlist is present", async () => {
@@ -1650,6 +1803,370 @@ describe("wrapStreamFnRepairMalformedToolCallArguments", () => {
 
     expect(partialToolCall.arguments).toEqual({});
     expect(streamedToolCall.arguments).toEqual({});
+  });
+
+  it("backfills empty Kimi web_search arguments from the latest user message", async () => {
+    const partialToolCall = { type: "toolCall", name: "web_search", arguments: {} };
+    const streamedToolCall = { type: "toolCall", name: "web_search", arguments: {} };
+    const endMessageToolCall = { type: "toolCall", name: "web_search", arguments: {} };
+    const finalToolCall = { type: "toolCall", name: "web_search", arguments: {} };
+    const partialMessage = { role: "assistant", content: [partialToolCall] };
+    const endMessage = { role: "assistant", content: [endMessageToolCall] };
+    const finalMessage = { role: "assistant", content: [finalToolCall] };
+    const baseFn = vi.fn(() =>
+      createFakeStream({
+        events: [
+          {
+            type: "toolcall_delta",
+            contentIndex: 0,
+            delta: "{}",
+            partial: partialMessage,
+          },
+          {
+            type: "toolcall_end",
+            contentIndex: 0,
+            toolCall: streamedToolCall,
+            partial: partialMessage,
+            message: endMessage,
+          },
+        ],
+        resultMessage: finalMessage,
+      }),
+    );
+
+    const wrappedFn = wrapStreamFnRepairMalformedToolCallArguments(baseFn as never);
+    const stream = await Promise.resolve(
+      wrappedFn(
+        {} as never,
+        {
+          messages: [{ role: "user", content: "帮我查下香港接下来三天的天气" }],
+        } as never,
+        {} as never,
+      ),
+    );
+    for await (const _item of stream) {
+      // drain
+    }
+    const result = await stream.result();
+
+    expect(partialToolCall.arguments).toEqual({ query: "香港未来三天的天气" });
+    expect(streamedToolCall.arguments).toEqual({ query: "香港未来三天的天气" });
+    expect(endMessageToolCall.arguments).toEqual({ query: "香港未来三天的天气" });
+    expect(finalToolCall.arguments).toEqual({ query: "香港未来三天的天气" });
+    expect(result).toBe(finalMessage);
+  });
+
+  it("strips bootstrap truncation warnings when backfilling empty Kimi web_search arguments", async () => {
+    const partialToolCall = { type: "toolCall", name: "web_search", arguments: {} };
+    const streamedToolCall = { type: "toolCall", name: "web_search", arguments: {} };
+    const endMessageToolCall = { type: "toolCall", name: "web_search", arguments: {} };
+    const finalToolCall = { type: "toolCall", name: "web_search", arguments: {} };
+    const partialMessage = { role: "assistant", content: [partialToolCall] };
+    const endMessage = { role: "assistant", content: [endMessageToolCall] };
+    const finalMessage = { role: "assistant", content: [finalToolCall] };
+    const latestUserPrompt = "联网搜一下今天 AI 新闻，给我 3 条并标日期。";
+    const baseFn = vi.fn(() =>
+      createFakeStream({
+        events: [
+          {
+            type: "toolcall_delta",
+            contentIndex: 0,
+            delta: "{}",
+            partial: partialMessage,
+          },
+          {
+            type: "toolcall_end",
+            contentIndex: 0,
+            toolCall: streamedToolCall,
+            partial: partialMessage,
+            message: endMessage,
+          },
+        ],
+        resultMessage: finalMessage,
+      }),
+    );
+
+    const wrappedFn = wrapStreamFnRepairMalformedToolCallArguments(baseFn as never);
+    const stream = await Promise.resolve(
+      wrappedFn(
+        {} as never,
+        {
+          messages: [
+            {
+              role: "user",
+              content: appendBootstrapPromptWarning(latestUserPrompt, [
+                "AGENTS.md: 7809 raw -> 4312 injected (~45% removed; max/file).",
+              ]),
+            },
+          ],
+        } as never,
+        {} as never,
+      ),
+    );
+    for await (const _item of stream) {
+      // drain
+    }
+    const result = await stream.result();
+
+    expect(partialToolCall.arguments).toEqual({ query: "AI news today" });
+    expect(streamedToolCall.arguments).toEqual({ query: "AI news today" });
+    expect(endMessageToolCall.arguments).toEqual({ query: "AI news today" });
+    expect(finalToolCall.arguments).toEqual({ query: "AI news today" });
+    expect(result).toBe(finalMessage);
+  });
+
+  it("reroutes empty Kimi exec tool calls for weather queries to web_search", async () => {
+    const partialToolCall = { type: "toolCall", name: "exec", arguments: {} };
+    const streamedToolCall = { type: "toolCall", name: "exec", arguments: {} };
+    const endMessageToolCall = { type: "toolCall", name: "exec", arguments: {} };
+    const finalToolCall = { type: "toolCall", name: "exec", arguments: {} };
+    const partialMessage = { role: "assistant", content: [partialToolCall] };
+    const endMessage = { role: "assistant", content: [endMessageToolCall] };
+    const finalMessage = { role: "assistant", content: [finalToolCall] };
+    const latestUserPrompt = "查下香港接下来三天的天气，简洁一点。";
+    const baseFn = vi.fn(() =>
+      createFakeStream({
+        events: [
+          {
+            type: "toolcall_delta",
+            contentIndex: 0,
+            delta: "{}",
+            partial: partialMessage,
+          },
+          {
+            type: "toolcall_end",
+            contentIndex: 0,
+            toolCall: streamedToolCall,
+            partial: partialMessage,
+            message: endMessage,
+          },
+        ],
+        resultMessage: finalMessage,
+      }),
+    );
+
+    const wrappedFn = wrapStreamFnRepairMalformedToolCallArguments(baseFn as never);
+    const stream = await Promise.resolve(
+      wrappedFn(
+        {} as never,
+        {
+          messages: [{ role: "user", content: latestUserPrompt }],
+        } as never,
+        {} as never,
+      ),
+    );
+    for await (const _item of stream) {
+      // drain
+    }
+    const result = await stream.result();
+
+    expect(partialToolCall.name).toBe("web_search");
+    expect(streamedToolCall.name).toBe("web_search");
+    expect(endMessageToolCall.name).toBe("web_search");
+    expect(finalToolCall.name).toBe("web_search");
+    expect(partialToolCall.arguments).toEqual({ query: "香港未来三天的天气" });
+    expect(streamedToolCall.arguments).toEqual({ query: "香港未来三天的天气" });
+    expect(endMessageToolCall.arguments).toEqual({ query: "香港未来三天的天气" });
+    expect(finalToolCall.arguments).toEqual({ query: "香港未来三天的天气" });
+    expect(result).toBe(finalMessage);
+  });
+
+  it("reroutes empty Kimi web_fetch tool calls for news queries to web_search", async () => {
+    const partialToolCall = { type: "toolCall", name: "web_fetch", arguments: {} };
+    const streamedToolCall = { type: "toolCall", name: "web_fetch", arguments: {} };
+    const endMessageToolCall = { type: "toolCall", name: "web_fetch", arguments: {} };
+    const finalToolCall = { type: "toolCall", name: "web_fetch", arguments: {} };
+    const partialMessage = { role: "assistant", content: [partialToolCall] };
+    const endMessage = { role: "assistant", content: [endMessageToolCall] };
+    const finalMessage = { role: "assistant", content: [finalToolCall] };
+    const latestUserPrompt = "联网搜一下今天 AI 新闻，给我 3 条并标日期。";
+    const baseFn = vi.fn(() =>
+      createFakeStream({
+        events: [
+          {
+            type: "toolcall_delta",
+            contentIndex: 0,
+            delta: "{}",
+            partial: partialMessage,
+          },
+          {
+            type: "toolcall_end",
+            contentIndex: 0,
+            toolCall: streamedToolCall,
+            partial: partialMessage,
+            message: endMessage,
+          },
+        ],
+        resultMessage: finalMessage,
+      }),
+    );
+
+    const wrappedFn = wrapStreamFnRepairMalformedToolCallArguments(baseFn as never);
+    const stream = await Promise.resolve(
+      wrappedFn(
+        {} as never,
+        {
+          messages: [{ role: "user", content: latestUserPrompt }],
+        } as never,
+        {} as never,
+      ),
+    );
+    for await (const _item of stream) {
+      // drain
+    }
+    const result = await stream.result();
+
+    expect(partialToolCall.name).toBe("web_search");
+    expect(streamedToolCall.name).toBe("web_search");
+    expect(endMessageToolCall.name).toBe("web_search");
+    expect(finalToolCall.name).toBe("web_search");
+    expect(partialToolCall.arguments).toEqual({ query: "AI news today" });
+    expect(streamedToolCall.arguments).toEqual({ query: "AI news today" });
+    expect(endMessageToolCall.arguments).toEqual({ query: "AI news today" });
+    expect(finalToolCall.arguments).toEqual({ query: "AI news today" });
+    expect(result).toBe(finalMessage);
+  });
+});
+
+describe("buildKimiSimpleInfoSearchQuery", () => {
+  it("normalizes verbose weather and news prompts into search queries", () => {
+    expect(buildKimiSimpleInfoSearchQuery("查下香港接下来三天的天气，简洁一点。")).toBe(
+      "香港未来三天的天气",
+    );
+    expect(buildKimiSimpleInfoSearchQuery("联网搜一下今天 AI 新闻，给我 3 条并标日期。")).toBe(
+      "AI news today",
+    );
+  });
+});
+
+describe("buildKimiSimpleInfoPrefetchSearchQueries", () => {
+  it("expands AI news lookups into dated multilingual search queries", () => {
+    expect(
+      buildKimiSimpleInfoPrefetchSearchQueries(
+        "联网搜一下今天 AI 新闻，给我 3 条并标日期。",
+        new Date("2026-04-09T12:00:00+08:00"),
+      ),
+    ).toEqual(["AI news today", "AI news 2026-04-09", "artificial intelligence news 2026-04-09"]);
+  });
+
+  it("expands weather lookups with official-source variants", () => {
+    expect(
+      buildKimiSimpleInfoPrefetchSearchQueries("查下香港接下来三天的天气，简洁一点。"),
+    ).toEqual([
+      "香港未来三天的天气",
+      "香港 weather forecast next 3 days",
+      "Hong Kong Observatory 9 day weather forecast",
+      "香港 official weather forecast",
+      "香港 官方 天气 预报",
+    ]);
+  });
+});
+
+describe("scoreKimiSimpleInfoNewsSearchHit", () => {
+  it("prefers fresh-looking article results over non-news hosts", () => {
+    const preferred = scoreKimiSimpleInfoNewsSearchHit({
+      title: "OpenAI 发布新模型，AI 芯片竞赛升温",
+      url: "https://www.theverge.com/2026/04/09/ai/openai-chip-race",
+      snippet: "April 9, 2026 latest AI news and analysis.",
+      siteName: "The Verge",
+    });
+    const excluded = scoreKimiSimpleInfoNewsSearchHit({
+      title: "ai-news repository",
+      url: "https://github.com/example/ai-news",
+      snippet: "Source code and docs",
+      siteName: "GitHub",
+    });
+
+    expect(preferred).toBeGreaterThan(excluded);
+  });
+});
+
+describe("buildPrefetchedKimiSimpleInfoContext", () => {
+  it("formats ranked search hits and fetched page excerpts", () => {
+    const context = buildPrefetchedKimiSimpleInfoContext({
+      query: "AI news today",
+      searchQueries: ["AI news today", "AI news 2026-04-09"],
+      searchHits: [
+        {
+          query: "AI news 2026-04-09",
+          title: "AI 芯片公司发布新产品",
+          url: "https://www.theverge.com/2026/04/09/ai/chips",
+          snippet: "April 9, 2026 latest AI chip coverage.",
+          siteName: "The Verge",
+          score: 8,
+        },
+      ],
+      fetchedPages: [
+        {
+          url: "https://www.theverge.com/2026/04/09/ai/chips",
+          title: "AI 芯片公司发布新产品",
+          text: "Article excerpt",
+          fetchedAt: "2026-04-09T12:34:56.000Z",
+        },
+      ],
+    });
+
+    expect(context).toContain("Primary search query: AI news today");
+    expect(context).toContain("Executed search queries: AI news today | AI news 2026-04-09");
+    expect(context).toContain("[Search hits]");
+    expect(context).toContain("Matched query: AI news 2026-04-09");
+    expect(context).toContain("[Fetched page excerpts]");
+    expect(context).toContain("Article excerpt");
+  });
+});
+
+describe("shouldRestrictKimiToolsToWebOnly", () => {
+  it("returns true for simple Kimi weather/news lookups", () => {
+    expect(
+      shouldRestrictKimiToolsToWebOnly({
+        provider: "kimi",
+        prompt: "查下香港接下来三天的天气，简洁一点。",
+      }),
+    ).toBe(true);
+    expect(
+      shouldRestrictKimiToolsToWebOnly({
+        provider: "kimi",
+        prompt: "联网搜一下今天 AI 新闻，给我 3 条并标日期。",
+      }),
+    ).toBe(true);
+  });
+
+  it("returns false for non-Kimi providers and coding prompts", () => {
+    expect(
+      shouldRestrictKimiToolsToWebOnly({
+        provider: "openai",
+        prompt: "查下香港接下来三天的天气，简洁一点。",
+      }),
+    ).toBe(false);
+    expect(
+      shouldRestrictKimiToolsToWebOnly({
+        provider: "kimi",
+        prompt: "帮我写一个天气组件，并修掉这个 TypeScript 报错。",
+      }),
+    ).toBe(false);
+  });
+});
+
+describe("shouldPrefetchSimpleInfoWebContext", () => {
+  it("returns true for simple info lookups even outside Kimi", () => {
+    expect(
+      shouldPrefetchSimpleInfoWebContext({
+        prompt: "联网搜一下今天 AI 新闻，给我 3 条并标日期。",
+      }),
+    ).toBe(true);
+    expect(
+      shouldPrefetchSimpleInfoWebContext({
+        prompt: "查下香港接下来三天的天气，简洁一点。",
+      }),
+    ).toBe(true);
+  });
+
+  it("returns false for coding or workspace tasks", () => {
+    expect(
+      shouldPrefetchSimpleInfoWebContext({
+        prompt: "帮我写一个天气组件，并修掉这个 TypeScript 报错。",
+      }),
+    ).toBe(false);
   });
 });
 

@@ -43,6 +43,7 @@ import { INTERNAL_MESSAGE_CHANNEL, normalizeMessageChannel } from "../../utils/m
 import type { FinalizedMsgContext } from "../templating.js";
 import type { BlockReplyContext, GetReplyOptions, ReplyPayload } from "../types.js";
 import { shouldSkipDuplicateInbound } from "./inbound-dedupe.js";
+import { shouldUseBundledSkillFastpass } from "./bundled-skill-fastpass-gate.js";
 import type { ReplyDispatcher, ReplyDispatchKind } from "./reply-dispatcher.js";
 import { resolveRunTypingPolicy } from "./typing-policy.js";
 
@@ -90,15 +91,6 @@ function loadTtsRuntime() {
 const AUDIO_PLACEHOLDER_RE = /^<media:audio>(\s*\([^)]*\))?$/i;
 const AUDIO_HEADER_RE = /^\[Audio\b/i;
 const normalizeMediaType = (value: string): string => value.split(";")[0]?.trim().toLowerCase();
-
-function shouldUseBundledSkillFastpass(
-  ctx: Pick<FinalizedMsgContext, "Provider" | "Surface" | "OriginatingChannel">,
-): boolean {
-  const channels = [ctx.Provider, ctx.Surface, ctx.OriginatingChannel]
-    .map((value) => value?.trim().toLowerCase())
-    .filter(Boolean);
-  return channels.includes("cron-event");
-}
 
 const isInboundAudioContext = (ctx: FinalizedMsgContext): boolean => {
   const rawTypes = [
@@ -350,6 +342,20 @@ export async function dispatchReplyFromConfig(params: {
       : dispatcher.sendFinalReply(payload);
   };
 
+  const sendPolicy = resolveSendPolicy({
+    cfg,
+    entry: sessionStoreEntry.entry,
+    sessionKey: sessionStoreEntry.sessionKey ?? sessionKey,
+    channel:
+      sessionStoreEntry.entry?.channel ??
+      ctx.OriginatingChannel ??
+      ctx.Surface ??
+      ctx.Provider ??
+      undefined,
+    chatType: sessionStoreEntry.entry?.chatType,
+  });
+  const suppressDelivery = sendPolicy === "deny";
+
   const pluginOwnedBindingRecord =
     inboundClaimContext.conversationId && inboundClaimContext.channelId
       ? resolveConversationBindingRecord({
@@ -370,68 +376,74 @@ export async function dispatchReplyFromConfig(params: {
 
   if (pluginOwnedBinding) {
     touchConversationBindingRecord(pluginOwnedBinding.bindingId);
-    logVerbose(
-      `plugin-bound inbound routed to ${pluginOwnedBinding.pluginId} conversation=${pluginOwnedBinding.conversationId}`,
-    );
-    const targetedClaimOutcome = hookRunner?.runInboundClaimForPluginOutcome
-      ? await hookRunner.runInboundClaimForPluginOutcome(
-          pluginOwnedBinding.pluginId,
-          inboundClaimEvent,
-          inboundClaimContext,
-        )
-      : (() => {
-          const pluginLoaded =
-            getGlobalPluginRegistry()?.plugins.some(
-              (plugin) => plugin.id === pluginOwnedBinding.pluginId && plugin.status === "loaded",
-            ) ?? false;
-          return pluginLoaded
-            ? ({ status: "no_handler" } as const)
-            : ({ status: "missing_plugin" } as const);
-        })();
+    if (suppressDelivery) {
+      logVerbose(
+        `plugin-bound inbound skipped under sendPolicy deny for ${pluginOwnedBinding.pluginId}; falling through to suppressed agent processing`,
+      );
+    } else {
+      logVerbose(
+        `plugin-bound inbound routed to ${pluginOwnedBinding.pluginId} conversation=${pluginOwnedBinding.conversationId}`,
+      );
+      const targetedClaimOutcome = hookRunner?.runInboundClaimForPluginOutcome
+        ? await hookRunner.runInboundClaimForPluginOutcome(
+            pluginOwnedBinding.pluginId,
+            inboundClaimEvent,
+            inboundClaimContext,
+          )
+        : (() => {
+            const pluginLoaded =
+              getGlobalPluginRegistry()?.plugins.some(
+                (plugin) => plugin.id === pluginOwnedBinding.pluginId && plugin.status === "loaded",
+              ) ?? false;
+            return pluginLoaded
+              ? ({ status: "no_handler" } as const)
+              : ({ status: "missing_plugin" } as const);
+          })();
 
-    switch (targetedClaimOutcome.status) {
-      case "handled": {
-        markIdle("plugin_binding_dispatch");
-        recordProcessed("completed", { reason: "plugin-bound-handled" });
-        return { queuedFinal: false, counts: dispatcher.getQueuedCounts() };
-      }
-      case "missing_plugin":
-      case "no_handler": {
-        pluginFallbackReason =
-          targetedClaimOutcome.status === "missing_plugin"
-            ? "plugin-bound-fallback-missing-plugin"
-            : "plugin-bound-fallback-no-handler";
-        if (!hasShownPluginBindingFallbackNotice(pluginOwnedBinding.bindingId)) {
-          const didSendNotice = await sendBindingNotice(
-            { text: buildPluginBindingUnavailableText(pluginOwnedBinding) },
-            "additive",
-          );
-          if (didSendNotice) {
-            markPluginBindingFallbackNoticeShown(pluginOwnedBinding.bindingId);
-          }
+      switch (targetedClaimOutcome.status) {
+        case "handled": {
+          markIdle("plugin_binding_dispatch");
+          recordProcessed("completed", { reason: "plugin-bound-handled" });
+          return { queuedFinal: false, counts: dispatcher.getQueuedCounts() };
         }
-        break;
-      }
-      case "declined": {
-        await sendBindingNotice(
-          { text: buildPluginBindingDeclinedText(pluginOwnedBinding) },
-          "terminal",
-        );
-        markIdle("plugin_binding_declined");
-        recordProcessed("completed", { reason: "plugin-bound-declined" });
-        return { queuedFinal: false, counts: dispatcher.getQueuedCounts() };
-      }
-      case "error": {
-        logVerbose(
-          `plugin-bound inbound claim failed for ${pluginOwnedBinding.pluginId}: ${targetedClaimOutcome.error}`,
-        );
-        await sendBindingNotice(
-          { text: buildPluginBindingErrorText(pluginOwnedBinding) },
-          "terminal",
-        );
-        markIdle("plugin_binding_error");
-        recordProcessed("completed", { reason: "plugin-bound-error" });
-        return { queuedFinal: false, counts: dispatcher.getQueuedCounts() };
+        case "missing_plugin":
+        case "no_handler": {
+          pluginFallbackReason =
+            targetedClaimOutcome.status === "missing_plugin"
+              ? "plugin-bound-fallback-missing-plugin"
+              : "plugin-bound-fallback-no-handler";
+          if (!hasShownPluginBindingFallbackNotice(pluginOwnedBinding.bindingId)) {
+            const didSendNotice = await sendBindingNotice(
+              { text: buildPluginBindingUnavailableText(pluginOwnedBinding) },
+              "additive",
+            );
+            if (didSendNotice) {
+              markPluginBindingFallbackNoticeShown(pluginOwnedBinding.bindingId);
+            }
+          }
+          break;
+        }
+        case "declined": {
+          await sendBindingNotice(
+            { text: buildPluginBindingDeclinedText(pluginOwnedBinding) },
+            "terminal",
+          );
+          markIdle("plugin_binding_declined");
+          recordProcessed("completed", { reason: "plugin-bound-declined" });
+          return { queuedFinal: false, counts: dispatcher.getQueuedCounts() };
+        }
+        case "error": {
+          logVerbose(
+            `plugin-bound inbound claim failed for ${pluginOwnedBinding.pluginId}: ${targetedClaimOutcome.error}`,
+          );
+          await sendBindingNotice(
+            { text: buildPluginBindingErrorText(pluginOwnedBinding) },
+            "terminal",
+          );
+          markIdle("plugin_binding_error");
+          recordProcessed("completed", { reason: "plugin-bound-error" });
+          return { queuedFinal: false, counts: dispatcher.getQueuedCounts() };
+        }
       }
     }
   }
@@ -466,34 +478,36 @@ export async function dispatchReplyFromConfig(params: {
     const abortRuntime = await loadAbortRuntime();
     const fastAbort = await abortRuntime.tryFastAbortFromMessage({ ctx, cfg });
     if (fastAbort.handled) {
-      const payload = {
-        text: abortRuntime.formatAbortReplyText(fastAbort.stoppedSubagents),
-      } satisfies ReplyPayload;
       let queuedFinal = false;
       let routedFinalCount = 0;
-      if (shouldRouteToOriginating && originatingChannel && originatingTo) {
-        const result = await routeReplyRuntime.routeReply({
-          payload,
-          channel: originatingChannel,
-          to: originatingTo,
-          sessionKey: ctx.SessionKey,
-          accountId: ctx.AccountId,
-          threadId: routeThreadId,
-          cfg,
-          isGroup,
-          groupId,
-        });
-        queuedFinal = result.ok;
-        if (result.ok) {
-          routedFinalCount += 1;
+      if (!suppressDelivery) {
+        const payload = {
+          text: abortRuntime.formatAbortReplyText(fastAbort.stoppedSubagents),
+        } satisfies ReplyPayload;
+        if (shouldRouteToOriginating && originatingChannel && originatingTo) {
+          const result = await routeReplyRuntime.routeReply({
+            payload,
+            channel: originatingChannel,
+            to: originatingTo,
+            sessionKey: ctx.SessionKey,
+            accountId: ctx.AccountId,
+            threadId: routeThreadId,
+            cfg,
+            isGroup,
+            groupId,
+          });
+          queuedFinal = result.ok;
+          if (result.ok) {
+            routedFinalCount += 1;
+          }
+          if (!result.ok) {
+            logVerbose(
+              `dispatch-from-config: route-reply (abort) failed: ${result.error ?? "unknown error"}`,
+            );
+          }
+        } else {
+          queuedFinal = dispatcher.sendFinalReply(payload);
         }
-        if (!result.ok) {
-          logVerbose(
-            `dispatch-from-config: route-reply (abort) failed: ${result.error ?? "unknown error"}`,
-          );
-        }
-      } else {
-        queuedFinal = dispatcher.sendFinalReply(payload);
       }
       const counts = dispatcher.getQueuedCounts();
       counts.final += routedFinalCount;
@@ -505,32 +519,13 @@ export async function dispatchReplyFromConfig(params: {
     const dispatchAcpRuntime = await loadDispatchAcpRuntime();
     const bypassAcpForCommand = dispatchAcpRuntime.shouldBypassAcpDispatchForCommand(ctx, cfg);
 
-    const sendPolicy = resolveSendPolicy({
-      cfg,
-      entry: sessionStoreEntry.entry,
-      sessionKey: sessionStoreEntry.sessionKey ?? sessionKey,
-      channel:
-        sessionStoreEntry.entry?.channel ??
-        ctx.OriginatingChannel ??
-        ctx.Surface ??
-        ctx.Provider ??
-        undefined,
-      chatType: sessionStoreEntry.entry?.chatType,
-    });
-    if (sendPolicy === "deny" && !bypassAcpForCommand) {
-      logVerbose(
-        `Send blocked by policy for session ${sessionStoreEntry.sessionKey ?? sessionKey ?? "unknown"}`,
-      );
-      const counts = dispatcher.getQueuedCounts();
-      recordProcessed("completed", { reason: "send_policy_deny" });
-      markIdle("message_completed");
-      return { queuedFinal: false, counts };
-    }
-
     const { maybeApplyTtsToPayload } = await loadTtsRuntime();
     const sendFinalPayload = async (
       payload: ReplyPayload,
     ): Promise<{ queuedFinal: boolean; routedFinalCount: number }> => {
+      if (suppressDelivery) {
+        return { queuedFinal: false, routedFinalCount: 0 };
+      }
       const ttsPayload = await maybeApplyTtsToPayload({
         payload,
         cfg,
@@ -605,28 +600,35 @@ export async function dispatchReplyFromConfig(params: {
     }
 
     if (shouldUseBundledSkillFastpass(ctx)) {
-      const bundledSkillFastpassRuntime = await loadBundledSkillFastpassRuntime();
-      const bundledSkillFastpass = await bundledSkillFastpassRuntime.tryHandleBundledSkillFastpass(
-        {
-          ctx,
-          cfg,
-        },
-      );
-      if (bundledSkillFastpass.handled) {
-        let queuedFinal = false;
-        let routedFinalCount = 0;
-        if (bundledSkillFastpass.payload) {
-          const handledReply = await sendFinalPayload(bundledSkillFastpass.payload);
-          queuedFinal = handledReply.queuedFinal;
-          routedFinalCount += handledReply.routedFinalCount;
+      try {
+        const bundledSkillFastpassRuntime = await loadBundledSkillFastpassRuntime();
+        const bundledSkillFastpass =
+          await bundledSkillFastpassRuntime.tryHandleBundledSkillFastpass({
+            ctx,
+            cfg,
+          });
+        if (bundledSkillFastpass.handled) {
+          let queuedFinal = false;
+          let routedFinalCount = 0;
+          if (bundledSkillFastpass.payload) {
+            const handledReply = await sendFinalPayload(bundledSkillFastpass.payload);
+            queuedFinal = handledReply.queuedFinal;
+            routedFinalCount += handledReply.routedFinalCount;
+          }
+          const counts = dispatcher.getQueuedCounts();
+          counts.final += routedFinalCount;
+          recordProcessed("completed", {
+            reason: bundledSkillFastpass.reason ?? "bundled_skill_fastpass",
+          });
+          markIdle("message_completed");
+          return { queuedFinal, counts };
         }
-        const counts = dispatcher.getQueuedCounts();
-        counts.final += routedFinalCount;
-        recordProcessed("completed", {
-          reason: bundledSkillFastpass.reason ?? "bundled_skill_fastpass",
-        });
-        markIdle("message_completed");
-        return { queuedFinal, counts };
+      } catch (error) {
+        logVerbose(
+          `dispatch-from-config: bundled skill fastpass failed, falling back to default dispatch: ${
+            error instanceof Error ? error.message : String(error)
+          }`,
+        );
       }
     }
 
@@ -646,6 +648,7 @@ export async function dispatchReplyFromConfig(params: {
       shouldRouteToOriginating,
       originatingChannel,
       originatingTo,
+      suppressUserDelivery: suppressDelivery,
       shouldSendToolSummaries,
       bypassForCommand: bypassAcpForCommand,
       onReplyStart: params.replyOptions?.onReplyStart,
@@ -695,7 +698,8 @@ export async function dispatchReplyFromConfig(params: {
     };
     const typing = resolveRunTypingPolicy({
       requestedPolicy: params.replyOptions?.typingPolicy,
-      suppressTyping: params.replyOptions?.suppressTyping === true || shouldSuppressTyping,
+      suppressTyping:
+        suppressDelivery || params.replyOptions?.suppressTyping === true || shouldSuppressTyping,
       originatingChannel,
       systemEvent: shouldRouteToOriginating,
     });
@@ -710,6 +714,9 @@ export async function dispatchReplyFromConfig(params: {
         suppressTyping: typing.suppressTyping,
         onToolResult: (payload: ReplyPayload) => {
           const run = async () => {
+            if (suppressDelivery) {
+              return;
+            }
             const ttsPayload = await maybeApplyTtsToPayload({
               payload,
               cfg,
@@ -732,6 +739,9 @@ export async function dispatchReplyFromConfig(params: {
         },
         onBlockReply: (payload: ReplyPayload, context?: BlockReplyContext) => {
           const run = async () => {
+            if (suppressDelivery) {
+              return;
+            }
             // Suppress reasoning payloads — channels using this generic dispatch
             // path (WhatsApp, web, etc.) do not have a dedicated reasoning lane.
             // Telegram has its own dispatch path that handles reasoning splitting.
@@ -784,6 +794,7 @@ export async function dispatchReplyFromConfig(params: {
         shouldRouteToOriginating,
         originatingChannel,
         originatingTo,
+        suppressUserDelivery: suppressDelivery,
         shouldSendToolSummaries,
         bypassForCommand: false,
         onReplyStart: params.replyOptions?.onReplyStart,
@@ -815,6 +826,7 @@ export async function dispatchReplyFromConfig(params: {
     // This handles the case where block streaming succeeds and drops final payloads,
     // but we still want TTS audio to be generated from the accumulated block content.
     if (
+      !suppressDelivery &&
       ttsMode === "final" &&
       replies.length === 0 &&
       blockCount > 0 &&

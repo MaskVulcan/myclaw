@@ -222,6 +222,20 @@ async function maybeUnbindStaleBoundConversations(params: {
   }
 }
 
+function shouldFallbackToRegularLlmAfterAcpError(params: {
+  error: { code: string; message: string };
+  delivery: AcpDispatchDeliveryCoordinator;
+}): boolean {
+  if (!isStaleSessionInitError(params.error)) {
+    return false;
+  }
+  return (
+    params.delivery.getBlockCount() === 0 &&
+    !params.delivery.hasDeliveredVisibleText() &&
+    !params.delivery.hasDeliveredFinalReply()
+  );
+}
+
 async function finalizeAcpTurnOutput(params: {
   cfg: OpenClawConfig;
   sessionKey: string;
@@ -313,6 +327,7 @@ export async function tryDispatchAcpReply(params: {
   inboundAudio: boolean;
   sessionTtsAuto?: TtsAutoMode;
   ttsChannel?: string;
+  suppressUserDelivery?: boolean;
   shouldRouteToOriginating: boolean;
   originatingChannel?: string;
   originatingTo?: string;
@@ -345,6 +360,7 @@ export async function tryDispatchAcpReply(params: {
     inboundAudio: params.inboundAudio,
     sessionTtsAuto: params.sessionTtsAuto,
     ttsChannel: params.ttsChannel,
+    suppressUserDelivery: params.suppressUserDelivery,
     shouldRouteToOriginating: params.shouldRouteToOriginating,
     originatingChannel: params.originatingChannel,
     originatingTo: params.originatingTo,
@@ -355,6 +371,7 @@ export async function tryDispatchAcpReply(params: {
     resolveSessionIdentityFromMeta(acpResolution.kind === "ready" ? acpResolution.meta : undefined),
   );
   const shouldEmitResolvedIdentityNotice =
+    !params.suppressUserDelivery &&
     identityPendingBeforeTurn &&
     (Boolean(params.ctx.MessageThreadId != null && String(params.ctx.MessageThreadId).trim()) ||
       hasBoundConversationForSession({
@@ -390,21 +407,11 @@ export async function tryDispatchAcpReply(params: {
         targetSessionKey: canonicalSessionKey,
         error: acpResolution.error,
       });
-      const delivered = await delivery.deliver("final", {
-        text: formatAcpRuntimeErrorText(acpResolution.error),
-        isError: true,
-      });
-      const counts = params.dispatcher.getQueuedCounts();
-      delivery.applyRoutedCounts(counts);
-      const acpStats = acpManager.getObservabilitySnapshot(params.cfg);
+      // Return null to allow fallback to regular LLM processing instead of failing
       logVerbose(
-        `acp-dispatch: session=${sessionKey} outcome=error code=${acpResolution.error.code} latencyMs=${Date.now() - acpDispatchStartedAt} queueDepth=${acpStats.turns.queueDepth} activeRuntimes=${acpStats.runtimeCache.activeSessions}`,
+        `acp-dispatch: session=${sessionKey} stale, falling back to regular LLM: code=${acpResolution.error.code}`,
       );
-      params.recordProcessed("completed", {
-        reason: `acp_error:${acpResolution.error.code.toLowerCase()}`,
-      });
-      params.markIdle("message_completed");
-      return { queuedFinal: delivered, counts };
+      return null;
     }
     const agentPolicyError = resolveAcpAgentPolicyError(params.cfg, resolvedAcpAgent);
     if (agentPolicyError) {
@@ -484,6 +491,12 @@ export async function tryDispatchAcpReply(params: {
       targetSessionKey: canonicalSessionKey,
       error: acpError,
     });
+    if (shouldFallbackToRegularLlmAfterAcpError({ error: acpError, delivery })) {
+      logVerbose(
+        `acp-dispatch: session=${sessionKey} stale after runTurn init failure, falling back to regular LLM: code=${acpError.code}`,
+      );
+      return null;
+    }
     const delivered = await delivery.deliver("final", {
       text: formatAcpRuntimeErrorText(acpError),
       isError: true,

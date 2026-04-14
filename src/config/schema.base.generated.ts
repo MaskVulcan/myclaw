@@ -1817,6 +1817,244 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
                   additionalProperties: false,
                 },
               },
+              multiStageRouting: {
+                type: "object",
+                properties: {
+                  enabled: {
+                    type: "boolean",
+                  },
+                  skipImages: {
+                    type: "boolean",
+                  },
+                  fastPass: {
+                    type: "object",
+                    properties: {
+                      model: {
+                        type: "string",
+                      },
+                      thinkLevel: {
+                        anyOf: [
+                          {
+                            type: "string",
+                            const: "off",
+                          },
+                          {
+                            type: "string",
+                            const: "minimal",
+                          },
+                          {
+                            type: "string",
+                            const: "low",
+                          },
+                          {
+                            type: "string",
+                            const: "medium",
+                          },
+                          {
+                            type: "string",
+                            const: "high",
+                          },
+                          {
+                            type: "string",
+                            const: "xhigh",
+                          },
+                          {
+                            type: "string",
+                            const: "adaptive",
+                          },
+                        ],
+                      },
+                      reasoningLevel: {
+                        anyOf: [
+                          {
+                            type: "string",
+                            const: "off",
+                          },
+                          {
+                            type: "string",
+                            const: "on",
+                          },
+                          {
+                            type: "string",
+                            const: "stream",
+                          },
+                        ],
+                      },
+                      fastMode: {
+                        type: "boolean",
+                      },
+                      systemPromptMode: {
+                        anyOf: [
+                          {
+                            type: "string",
+                            const: "full",
+                          },
+                          {
+                            type: "string",
+                            const: "minimal",
+                          },
+                          {
+                            type: "string",
+                            const: "none",
+                          },
+                        ],
+                      },
+                      skillsPromptMode: {
+                        anyOf: [
+                          {
+                            type: "string",
+                            const: "auto",
+                          },
+                          {
+                            type: "string",
+                            const: "compact",
+                          },
+                          {
+                            type: "string",
+                            const: "off",
+                          },
+                        ],
+                      },
+                      bootstrapContextMode: {
+                        anyOf: [
+                          {
+                            type: "string",
+                            const: "full",
+                          },
+                          {
+                            type: "string",
+                            const: "lightweight",
+                          },
+                        ],
+                      },
+                      disableTools: {
+                        type: "boolean",
+                      },
+                      inheritExtraSystemPrompt: {
+                        type: "boolean",
+                      },
+                      extraSystemPrompt: {
+                        type: "string",
+                      },
+                    },
+                    additionalProperties: false,
+                  },
+                  escalationPass: {
+                    type: "object",
+                    properties: {
+                      model: {
+                        type: "string",
+                      },
+                      thinkLevel: {
+                        anyOf: [
+                          {
+                            type: "string",
+                            const: "off",
+                          },
+                          {
+                            type: "string",
+                            const: "minimal",
+                          },
+                          {
+                            type: "string",
+                            const: "low",
+                          },
+                          {
+                            type: "string",
+                            const: "medium",
+                          },
+                          {
+                            type: "string",
+                            const: "high",
+                          },
+                          {
+                            type: "string",
+                            const: "xhigh",
+                          },
+                          {
+                            type: "string",
+                            const: "adaptive",
+                          },
+                        ],
+                      },
+                      reasoningLevel: {
+                        anyOf: [
+                          {
+                            type: "string",
+                            const: "off",
+                          },
+                          {
+                            type: "string",
+                            const: "on",
+                          },
+                          {
+                            type: "string",
+                            const: "stream",
+                          },
+                        ],
+                      },
+                      fastMode: {
+                        type: "boolean",
+                      },
+                      systemPromptMode: {
+                        anyOf: [
+                          {
+                            type: "string",
+                            const: "full",
+                          },
+                          {
+                            type: "string",
+                            const: "minimal",
+                          },
+                          {
+                            type: "string",
+                            const: "none",
+                          },
+                        ],
+                      },
+                      skillsPromptMode: {
+                        anyOf: [
+                          {
+                            type: "string",
+                            const: "auto",
+                          },
+                          {
+                            type: "string",
+                            const: "compact",
+                          },
+                          {
+                            type: "string",
+                            const: "off",
+                          },
+                        ],
+                      },
+                      bootstrapContextMode: {
+                        anyOf: [
+                          {
+                            type: "string",
+                            const: "full",
+                          },
+                          {
+                            type: "string",
+                            const: "lightweight",
+                          },
+                        ],
+                      },
+                      disableTools: {
+                        type: "boolean",
+                      },
+                      inheritExtraSystemPrompt: {
+                        type: "boolean",
+                      },
+                      extraSystemPrompt: {
+                        type: "string",
+                      },
+                    },
+                    additionalProperties: false,
+                  },
+                },
+                additionalProperties: false,
+              },
               memorySearch: {
                 type: "object",
                 properties: {
@@ -4615,6 +4853,19 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
                             },
                           },
                         },
+                        idleResetAfter: {
+                          anyOf: [
+                            {
+                              type: "string",
+                              minLength: 1,
+                            },
+                            {
+                              type: "integer",
+                              exclusiveMinimum: 0,
+                              maximum: 9007199254740991,
+                            },
+                          ],
+                        },
                       },
                       additionalProperties: false,
                     },
@@ -4759,6 +5010,11 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
                           maximum: 9007199254740991,
                         },
                         warningThreshold: {
+                          type: "integer",
+                          exclusiveMinimum: 0,
+                          maximum: 9007199254740991,
+                        },
+                        unknownToolThreshold: {
                           type: "integer",
                           exclusiveMinimum: 0,
                           maximum: 9007199254740991,
@@ -6989,6 +7245,14 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
                 exclusiveMinimum: 0,
                 maximum: 9007199254740991,
               },
+              unknownToolThreshold: {
+                type: "integer",
+                exclusiveMinimum: 0,
+                maximum: 9007199254740991,
+                title: "Unknown-tool Loop Threshold",
+                description:
+                  "Block repeated calls to the same unavailable tool after this many misses (default: 10).",
+              },
               criticalThreshold: {
                 type: "integer",
                 exclusiveMinimum: 0,
@@ -7077,15 +7341,6 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
             },
             additionalProperties: false,
           },
-          experimental: {
-            type: "object",
-            properties: {
-              planTool: {
-                type: "boolean",
-              },
-            },
-            additionalProperties: false,
-          },
           elevated: {
             type: "object",
             properties: {
@@ -7110,6 +7365,19 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
                     ],
                   },
                 },
+              },
+              idleResetAfter: {
+                anyOf: [
+                  {
+                    type: "string",
+                    minLength: 1,
+                  },
+                  {
+                    type: "integer",
+                    exclusiveMinimum: 0,
+                    maximum: 9007199254740991,
+                  },
+                ],
               },
             },
             additionalProperties: false,
@@ -12445,7 +12713,7 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
     },
     "tools.profile": {
       label: "Tool Profile",
-      help: "Global tool profile name used to select a predefined tool policy baseline before applying allow/deny overrides. Use this for consistent environment posture across agents and keep profile names stable.",
+      help: 'Global tool profile name used to select a predefined tool policy baseline before applying allow/deny overrides. When unset, OpenClaw defaults to "coding". Use this for consistent environment posture across agents and keep profile names stable.',
       tags: ["storage", "tools"],
     },
     "tools.alsoAllow": {
@@ -12501,6 +12769,11 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
     "tools.loopDetection.warningThreshold": {
       label: "Tool-loop Warning Threshold",
       help: "Warning threshold for repetitive patterns when detector is enabled (default: 10).",
+      tags: ["tools"],
+    },
+    "tools.loopDetection.unknownToolThreshold": {
+      label: "Unknown-tool Loop Threshold",
+      help: "Block repeated calls to the same unavailable tool after this many misses (default: 10).",
       tags: ["tools"],
     },
     "tools.loopDetection.criticalThreshold": {
@@ -12588,16 +12861,6 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
       help: "Allowlist of target agent IDs permitted for agent_to_agent calls when orchestration is enabled. Use explicit allowlists to avoid uncontrolled cross-agent call graphs.",
       tags: ["access", "tools"],
     },
-    "tools.experimental": {
-      label: "Experimental Tools",
-      help: "Experimental built-in tool flags. Keep these off by default and enable only when you are intentionally testing a preview surface.",
-      tags: ["security", "tools", "advanced"],
-    },
-    "tools.experimental.planTool": {
-      label: "Enable Structured Plan Tool",
-      help: "Enable or disable the experimental structured `update_plan` tool for non-trivial multi-step work tracking. OpenAI and OpenAI Codex runs auto-enable it when this flag is unset; set false to disable that auto-enable.",
-      tags: ["security", "tools", "advanced"],
-    },
     "tools.elevated": {
       label: "Elevated Tool Access",
       help: "Elevated tool access controls for privileged command surfaces that should only be reachable from trusted senders. Keep disabled unless operator workflows explicitly require elevated actions.",
@@ -12612,6 +12875,11 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
       label: "Elevated Tool Allow Rules",
       help: "Sender allow rules for elevated tools, usually keyed by channel/provider identity formats. Use narrow, explicit identities so elevated commands cannot be triggered by unintended users.",
       tags: ["access", "tools"],
+    },
+    "tools.elevated.idleResetAfter": {
+      label: "Elevated Idle Reset Duration",
+      help: 'Automatically reverts per-session elevated mode after this much inbound idle time. Use a positive duration such as "2h" so host exec grants do not linger indefinitely.',
+      tags: ["tools"],
     },
     "tools.subagents": {
       label: "Subagent Tool Policy",

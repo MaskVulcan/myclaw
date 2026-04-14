@@ -79,6 +79,7 @@ export function createAcpDispatchDeliveryCoordinator(params: {
   inboundAudio: boolean;
   sessionTtsAuto?: TtsAutoMode;
   ttsChannel?: string;
+  suppressUserDelivery?: boolean;
   shouldRouteToOriginating: boolean;
   originatingChannel?: string;
   originatingTo?: string;
@@ -124,6 +125,9 @@ export function createAcpDispatchDeliveryCoordinator(params: {
       return;
     }
     state.startedReplyLifecycle = true;
+    if (params.suppressUserDelivery) {
+      return;
+    }
     await params.onReplyStart?.();
   };
 
@@ -182,6 +186,10 @@ export function createAcpDispatchDeliveryCoordinator(params: {
 
     if (hasOutboundReplyContent(payload, { trimText: true })) {
       await startReplyLifecycleOnce();
+    }
+
+    if (params.suppressUserDelivery) {
+      return false;
     }
 
     const ttsPayload = meta?.skipTts

@@ -30,6 +30,30 @@ export type OutboundPayloadJson = {
   channelData?: Record<string, unknown>;
 };
 
+function isSuppressedRelayStatusText(text: string): boolean {
+  const normalized = text.trim();
+  if (!normalized) {
+    return false;
+  }
+  if (/^no channel reply\.?$/i.test(normalized)) {
+    return true;
+  }
+  if (/^replied in-thread\.?$/i.test(normalized)) {
+    return true;
+  }
+  if (/^replied in #[-\w]+\.?$/i.test(normalized)) {
+    return true;
+  }
+  if (
+    /^updated\s+\[[^\]]*wiki\/[^\]]+\](?:\([^)]+\))?(?:\s+with\b[\s\S]*)?(?:\.\s*)?(?:no channel reply\.?)?$/i.test(
+      normalized,
+    )
+  ) {
+    return true;
+  }
+  return false;
+}
+
 function mergeMediaUrls(...lists: Array<ReadonlyArray<string | undefined> | undefined>): string[] {
   const seen = new Set<string>();
   const merged: string[] = [];
@@ -67,6 +91,10 @@ export function normalizeReplyPayloadsForDelivery(
       explicitMediaUrls,
       explicitMediaUrl ? [explicitMediaUrl] : undefined,
     );
+    const parsedText = parsed.text ?? "";
+    if (isSuppressedRelayStatusText(parsedText) && mergedMedia.length === 0) {
+      continue;
+    }
     const hasMultipleMedia = (explicitMediaUrls?.length ?? 0) > 1;
     const resolvedMediaUrl = hasMultipleMedia ? undefined : explicitMediaUrl;
     const next: ReplyPayload = {
@@ -74,7 +102,7 @@ export function normalizeReplyPayloadsForDelivery(
       text:
         formatBtwTextForExternalDelivery({
           ...payload,
-          text: parsed.text ?? "",
+          text: parsedText,
         }) ?? "",
       mediaUrls: mergedMedia.length ? mergedMedia : undefined,
       mediaUrl: resolvedMediaUrl,

@@ -1469,6 +1469,27 @@ describe("handleCommands /send owner gating", () => {
   });
 });
 
+describe("handleCommands send policy passthrough", () => {
+  it("continues processing even when the session send policy resolves to deny", async () => {
+    const params = buildParams(
+      "just observe this message",
+      {
+        commands: { text: true },
+        channels: { whatsapp: { allowFrom: ["*"] } },
+        session: {
+          sendPolicy: {
+            default: "deny",
+          },
+        },
+      } as OpenClawConfig,
+    );
+
+    const result = await handleCommands(params);
+
+    expect(result).toEqual({ shouldContinue: true });
+  });
+});
+
 describe("handleCommands /config configWrites gating", () => {
   it("blocks disallowed /config set writes", async () => {
     const cases = [
