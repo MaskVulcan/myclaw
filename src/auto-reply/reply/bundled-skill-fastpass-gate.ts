@@ -38,17 +38,17 @@ function resolveCandidateText(ctx: Pick<MsgContext, "BodyForCommands" | "Command
 }
 
 export function shouldUseBundledSkillFastpass(ctx: BundledSkillFastpassGateContext): boolean {
-  const channels = [ctx.Provider, ctx.Surface, ctx.OriginatingChannel]
+  const channels = new Set([ctx.Provider, ctx.Surface, ctx.OriginatingChannel]
     .map((value) => value?.trim().toLowerCase())
-    .filter(Boolean);
-  if (channels.includes("cron-event")) {
+    .filter(Boolean));
+  if (channels.has("cron-event")) {
     return true;
   }
 
   const chatType = ctx.ChatType?.trim().toLowerCase();
   const isDirectWecomLike =
     (!chatType || chatType === "direct") &&
-    (channels.includes("openclaw-weixin") || channels.includes("wecom"));
+    (channels.has("openclaw-weixin") || channels.has("wecom"));
   if (!isDirectWecomLike) {
     return false;
   }

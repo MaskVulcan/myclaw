@@ -618,7 +618,7 @@ function buildCalendarTextSummary(params: {
     return `${header}\n${params.startDate === params.endDate ? "暂无日程" : "这段时间暂无日程"}`;
   }
 
-  const events = [...params.events].sort((left, right) => {
+  const events = [...params.events].toSorted((left, right) => {
     if (left.date !== right.date) {
       return left.date.localeCompare(right.date);
     }
@@ -1983,7 +1983,7 @@ function resolveActiveLocationOverride(
   targetDate: string,
 ): LocationProfileOverride | undefined {
   return [...profile.overrides]
-    .reverse()
+    .toReversed()
     .find((entry) => isDateWithinInclusiveRange(targetDate, entry.startDate, entry.endDate));
 }
 
