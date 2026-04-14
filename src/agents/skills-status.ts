@@ -1,5 +1,4 @@
 import path from "node:path";
-import type { AgentPackageCatalogMetadata } from "../agent-packages/catalog-metadata.js";
 import type { OpenClawConfig } from "../config/config.js";
 import { evaluateEntryRequirementsForCurrentPlatform } from "../shared/entry-status.js";
 import type { RequirementConfigCheck, Requirements } from "../shared/requirements.js";
@@ -42,7 +41,6 @@ export type SkillStatusEntry = {
   capabilities: string[];
   capabilitySummary?: string;
   disclosureMode: "capabilities-first" | "full";
-  catalog?: AgentPackageCatalogMetadata;
   always: boolean;
   disabled: boolean;
   blockedByAllowlist: boolean;
@@ -221,7 +219,6 @@ function buildSkillStatus(
     capabilities: entry.metadata?.capabilities?.slice() ?? [],
     capabilitySummary: entry.metadata?.capabilitySummary,
     disclosureMode: entry.metadata?.progressiveDisclosure ?? "full",
-    catalog: entry.metadata?.catalog,
     always,
     disabled,
     blockedByAllowlist,

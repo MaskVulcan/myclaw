@@ -6,10 +6,24 @@ const cryptoMocks = vi.hoisted(() => ({
   randomUUID: vi.fn(),
 }));
 
-vi.mock("node:crypto", () => ({
-  randomBytes: cryptoMocks.randomBytes,
-  randomUUID: cryptoMocks.randomUUID,
-}));
+vi.mock("node:crypto", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("node:crypto")>();
+  return {
+    ...actual,
+    randomBytes: (...args: unknown[]) => {
+      const mocked = cryptoMocks.randomBytes(...args);
+      return mocked === undefined
+        ? actual.randomBytes(...(args as Parameters<typeof actual.randomBytes>))
+        : mocked;
+    },
+    randomUUID: (...args: unknown[]) => {
+      const mocked = cryptoMocks.randomUUID(...args);
+      return mocked === undefined
+        ? actual.randomUUID(...(args as Parameters<typeof actual.randomUUID>))
+        : mocked;
+    },
+  };
+});
 
 let generateSecureToken: typeof import("./secure-random.js").generateSecureToken;
 let generateSecureUuid: typeof import("./secure-random.js").generateSecureUuid;

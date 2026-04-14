@@ -17,6 +17,7 @@ import type { MsgContext } from "../templating.js";
 import { SILENT_REPLY_TOKEN } from "../tokens.js";
 import type { GetReplyOptions, ReplyPayload } from "../types.js";
 import { resolveDefaultModel } from "./directive-handling.defaults.js";
+import { shouldUseBundledSkillFastpass } from "./bundled-skill-fastpass-gate.js";
 import { resolveReplyDirectives } from "./get-reply-directives.js";
 import { handleInlineActions } from "./get-reply-inline-actions.js";
 import { runPreparedReply } from "./get-reply-run.js";
@@ -51,15 +52,6 @@ const DOCUMENT_MEDIA_TYPE_RE =
   /^(?:application\/(?:pdf|msword|vnd\.(?:ms-excel|ms-powerpoint|openxmlformats-officedocument\.[^;]+)|rtf|json|xml|zip)|text\/|message\/rfc822)/i;
 const DOCUMENT_MEDIA_EXT_RE =
   /\.(?:pdf|docx?|pptx|xlsx|csv|txt|md|markdown|html?|xml|json|eml|rtf|odt)(?:$|[?#])/i;
-
-function shouldUseBundledSkillFastpass(
-  ctx: Pick<MsgContext, "Provider" | "Surface" | "OriginatingChannel">,
-): boolean {
-  const channels = [ctx.Provider, ctx.Surface, ctx.OriginatingChannel]
-    .map((value) => value?.trim().toLowerCase())
-    .filter(Boolean);
-  return channels.includes("cron-event");
-}
 
 function isWeixinDirectSkillContext(
   ctx: Pick<MsgContext, "Provider" | "Surface" | "OriginatingChannel" | "ChatType">,
@@ -302,13 +294,20 @@ export async function getReplyFromConfig(
   opts?.onTypingController?.(typing);
 
   if (shouldUseBundledSkillFastpass(finalized)) {
-    const bundledSkillFastpassRuntime = await loadBundledSkillFastpassRuntime();
-    const bundledSkillFastpass = await bundledSkillFastpassRuntime.tryHandleBundledSkillFastpass({
-      ctx: finalized,
-      cfg,
-    });
-    if (bundledSkillFastpass.handled) {
-      return bundledSkillFastpass.payload;
+    try {
+      const bundledSkillFastpassRuntime = await loadBundledSkillFastpassRuntime();
+      const bundledSkillFastpass =
+        await bundledSkillFastpassRuntime.tryHandleBundledSkillFastpass({
+          ctx: finalized,
+          cfg,
+        });
+      if (bundledSkillFastpass.handled) {
+        return bundledSkillFastpass.payload;
+      }
+    } catch (error) {
+      defaultRuntime.log(
+        `get-reply: bundled skill fastpass failed, falling back to LLM: ${String(error)}`,
+      );
     }
   }
 

@@ -62,6 +62,8 @@
 - If deps are missing (for example `node_modules` missing, `vitest not found`, or `command not found`), run the repo’s package-manager install command (prefer lockfile/README-defined PM), then rerun the exact requested command once. Apply this to test/build/lint/typecheck/dev commands; if retry still fails, report the command and first actionable error.
 - Pre-commit hooks: `prek install`. The hook runs the repo verification flow, including `pnpm check`.
 - `FAST_COMMIT=1` skips the repo-wide `pnpm format` and `pnpm check` inside the pre-commit hook only. Use it when you intentionally want a faster commit path and are running equivalent targeted verification manually. It does not change CI and does not change what `pnpm check` itself does.
+- GitNexus repo graph: refresh it with `pnpm gitnexus:analyze`; use `pnpm gitnexus:analyze:skills` when you also want regenerated GitNexus skills. These scripts pass `--skip-agents-md` so GitNexus does not rewrite this repo's maintained `AGENTS.md` / `CLAUDE.md`.
+- If GitNexus says the index is stale or missing, refresh it before relying on `gitnexus_impact(...)` or `gitnexus_detect_changes(...)`. Use `pnpm gitnexus:status` for a quick check.
 - Also supported: `bun install` (keep `pnpm-lock.yaml` + Bun patching in sync when touching deps/patches).
 - Prefer Bun for TypeScript execution (scripts, dev, tests): `bun <file.ts>` / `bunx <tool>`.
 - Run CLI in dev: `pnpm openclaw ...` (bun) or `pnpm dev`.
@@ -151,6 +153,10 @@
 - For the repo's end-to-end maintainer PR workflow, use `$openclaw-pr-maintainer` at `.agents/skills/openclaw-pr-maintainer/SKILL.md`.
 
 - `/landpr` lives in the global Codex prompts (`~/.codex/prompts/landpr.md`); when landing or merging any PR, always follow that `/landpr` process.
+- Before creating a commit, use GitNexus to check impact scope. Prefer `gitnexus_detect_changes({scope: "staged"})`; if you have not staged yet, use `gitnexus_detect_changes({scope: "all"})` and stage only after the scope matches expectation.
+- For non-trivial symbol edits, refactors, or cross-module changes, run `gitnexus_impact({target: "<symbol>", direction: "upstream"})` before commit and record the expected blast radius in your handoff or commit notes.
+- Before PR review, PR approval, or landing, run `gitnexus_detect_changes({scope: "compare", base_ref: "main"})` to map the diff to affected symbols and flows; follow with targeted `gitnexus_impact(...)` checks for the highest-risk touched symbols.
+- If GitNexus is unavailable for a task, say that explicitly instead of claiming the impact scope was checked.
 - Create commits with `scripts/committer "<msg>" <file...>`; avoid manual `git add`/`git commit` so staging stays scoped.
 - Follow concise, action-oriented commit messages (e.g., `CLI: add verbose flag to send`).
 - Group related changes; avoid bundling unrelated refactors.

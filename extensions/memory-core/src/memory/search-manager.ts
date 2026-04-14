@@ -111,12 +111,7 @@ class BorrowedMemoryManager implements MemorySearchManager {
 
   async search(
     query: string,
-    opts?: {
-      maxResults?: number;
-      minScore?: number;
-      sessionKey?: string;
-      sources?: ("memory" | "sessions")[];
-    },
+    opts?: { maxResults?: number; minScore?: number; sessionKey?: string },
   ) {
     return await this.inner.search(query, opts);
   }
@@ -181,12 +176,7 @@ class FallbackMemoryManager implements MemorySearchManager {
 
   async search(
     query: string,
-    opts?: {
-      maxResults?: number;
-      minScore?: number;
-      sessionKey?: string;
-      sources?: ("memory" | "sessions")[];
-    },
+    opts?: { maxResults?: number; minScore?: number; sessionKey?: string },
   ) {
     if (!this.primaryFailed) {
       try {

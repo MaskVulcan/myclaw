@@ -796,13 +796,9 @@ fun OnboardingFlow(viewModel: MainViewModel, modifier: Modifier = Modifier) {
                     gatewayError = "Scan QR code first, or use Advanced setup."
                     return@Button
                   }
-                  val parsedGateway = parseGatewayEndpointResult(parsedSetup.url)
-                  if (parsedGateway.config == null) {
-                    gatewayError =
-                      gatewayEndpointValidationMessage(
-                        parsedGateway.error ?: GatewayEndpointValidationError.INVALID_URL,
-                        GatewayEndpointInputSource.SETUP_CODE,
-                      )
+                  val parsedGateway = parseGatewayEndpoint(parsedSetup.url)
+                  if (parsedGateway == null) {
+                    gatewayError = "Setup code has invalid gateway URL."
                     return@Button
                   }
                   gatewayUrl = parsedSetup.url
@@ -820,16 +816,12 @@ fun OnboardingFlow(viewModel: MainViewModel, modifier: Modifier = Modifier) {
                   }
                 } else {
                   val manualUrl = composeGatewayManualUrl(manualHost, manualPort, manualTls)
-                  val parsedGateway = manualUrl?.let(::parseGatewayEndpointResult)
-                  if (parsedGateway?.config == null) {
-                    gatewayError =
-                      gatewayEndpointValidationMessage(
-                        parsedGateway?.error ?: GatewayEndpointValidationError.INVALID_URL,
-                        GatewayEndpointInputSource.MANUAL,
-                      )
+                  val parsedGateway = manualUrl?.let(::parseGatewayEndpoint)
+                  if (parsedGateway == null) {
+                    gatewayError = "Manual endpoint is invalid."
                     return@Button
                   }
-                  gatewayUrl = parsedGateway.config.displayUrl
+                  gatewayUrl = parsedGateway.displayUrl
                   viewModel.setGatewayBootstrapToken("")
                 }
                 step = OnboardingStep.Permissions

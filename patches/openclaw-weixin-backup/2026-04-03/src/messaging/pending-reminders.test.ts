@@ -111,4 +111,47 @@ describe("flushPendingRemindersForRecipient", () => {
       },
     ]);
   });
+
+  it("matches pending reminders case-insensitively and delivers to the fresh inbound recipient id", async () => {
+    const queuePath = path.join(stateDir, "openclaw-weixin", "pending-reminders.json");
+    await fs.mkdir(path.dirname(queuePath), { recursive: true });
+    await fs.writeFile(
+      queuePath,
+      JSON.stringify([
+        {
+          id: "r1",
+          accountId: "acc-1",
+          to: "O9CQ80XLX0ZTNJHPRKLXLEZDBUDI@IM.WECHAT",
+          createdAt: 1,
+          source: "heartbeat",
+          payloads: [{ text: "4月9日 周四 09:00 开会" }],
+        },
+      ]),
+      "utf-8",
+    );
+
+    const result = await flushPendingRemindersForRecipient({
+      accountId: "acc-1",
+      to: "o9cq80xlx0ztnjhprklxlezdbudi@im.wechat",
+      opts: {
+        baseUrl: "https://example.test",
+        contextToken: "ctx-1",
+      },
+      cdnBaseUrl: "https://cdn.example.test",
+    });
+
+    expect(result).toEqual({
+      flushed: 1,
+      remaining: 0,
+    });
+    expect(deliverWeixinOutboundPayloadMock).toHaveBeenCalledWith({
+      to: "o9cq80xlx0ztnjhprklxlezdbudi@im.wechat",
+      text: "4月9日 周四 09:00 开会",
+      opts: {
+        baseUrl: "https://example.test",
+        contextToken: "ctx-1",
+      },
+      cdnBaseUrl: "https://cdn.example.test",
+    });
+  });
 });

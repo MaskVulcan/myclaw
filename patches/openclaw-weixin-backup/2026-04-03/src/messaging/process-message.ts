@@ -52,6 +52,35 @@ function extractTextBody(itemList?: import("../api/types.js").MessageItem[]): st
   return "";
 }
 
+async function persistInboundContextAndFlushPendingReminders(
+  full: WeixinMessage,
+  deps: ProcessMessageDeps,
+): Promise<void> {
+  const to = full.from_user_id?.trim() ?? "";
+  const contextToken = full.context_token?.trim() ?? "";
+  if (!to || !contextToken) {
+    return;
+  }
+
+  setContextToken(deps.accountId, to, contextToken);
+  try {
+    await flushPendingRemindersForRecipient({
+      accountId: deps.accountId,
+      to,
+      opts: {
+        baseUrl: deps.baseUrl,
+        token: deps.token,
+        contextToken,
+      },
+      cdnBaseUrl: deps.cdnBaseUrl,
+    });
+  } catch (flushErr) {
+    logger.error(
+      `flushPendingRemindersForRecipient: failed accountId=${deps.accountId} to=${to} err=${String(flushErr)}`,
+    );
+  }
+}
+
 /**
  * Process a single inbound message: route → download media → dispatch reply.
  * Extracted from the monitor loop to keep monitoring and message handling separate.
@@ -74,6 +103,7 @@ export async function processOneMessage(
   const debugTs: Record<string, number> = { received: receivedAt };
 
   const textBody = extractTextBody(full.item_list);
+  await persistInboundContextAndFlushPendingReminders(full, deps);
   if (textBody.startsWith("/")) {
     const slashResult = await handleSlashCommand(textBody, {
       to: full.from_user_id ?? "",

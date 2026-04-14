@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 from datetime import date
+from pathlib import Path
+from urllib.parse import unquote, urlparse
 
+import playwright.sync_api as playwright_sync_api
 import pytest
 
 from smart_calendar.storage.event_store import Event
@@ -120,6 +123,8 @@ class TestRenderHtml:
         for view in ["week", "month"]:
             html = render.render_html(events, view=view)
             assert f"defaultView: '{view}'" in html
+            assert "📅" not in html
+            assert "🤝" not in html
 
     def test_day_html_uses_compact_agenda_layout(self, render):
         """day 视图输出紧凑议程卡片，不再使用时间轴空白布局"""
@@ -145,7 +150,46 @@ class TestRenderHtml:
         assert "高铁去香港" in html
         assert "张总" in html
         assert "defaultView:" not in html
-        assert "twemoji.min.js" in html
+        assert "📅" not in html
+        assert "📍" not in html
+        assert "👥" not in html
+        assert "📝" not in html
+        assert "📌" not in html
+
+    def test_render_html_strips_emoji_from_user_visible_text(self, render):
+        """渲染 HTML 时应移除 emoji，避免服务器缺字体彩框"""
+        events = [
+            Event(
+                id="evt_test_emoji",
+                date=date(2026, 3, 25),
+                time="20:15",
+                title="🎉 高铁去香港",
+                category="其他",
+                participants=["👨‍💼 张总"],
+                location="📍 虹桥火车站",
+                notes="📝 带好证件",
+            )
+        ]
+        html = render.render_html(
+            events,
+            view="day",
+            focus_date=date(2026, 3, 25),
+            title="📅 明日日程",
+            date_range="📆 3月25日 周三",
+        )
+
+        assert "明日日程" in html
+        assert "3月25日 周三" in html
+        assert "高铁去香港" in html
+        assert "张总" in html
+        assert "虹桥火车站" in html
+        assert "带好证件" in html
+        assert "🎉" not in html
+        assert "👨‍💼" not in html
+        assert "📍" not in html
+        assert "📝" not in html
+        assert "📅" not in html
+        assert "📆" not in html
 
     def test_html_dynamic_hours(self, render):
         """事件时间影响显示的小时范围"""
@@ -153,7 +197,8 @@ class TestRenderHtml:
         html = render.render_html(events)
         # 07:00 的事件应使 hourStart 变为 7
         assert "hourStart: 7" in html
-        assert "twemoji.min.js" in html
+        assert "uicdn.toast.com" not in html
+        assert "toastui-calendar.min.js" in html
 
     def test_light_category_uses_readable_text_color(self, render):
         """浅色类别会自动转成可读的前景/强调色"""
@@ -164,8 +209,9 @@ class TestRenderHtml:
     def test_html_empty_events(self, render):
         """空事件仍生成有效 HTML"""
         html = render.render_html([])
-        assert "<!DOCTYPE html>" in html
+        assert "<!doctype html>" in html.lower()
         assert "toastui-calendar" in html
+        assert "uicdn.toast.com" not in html
 
 
 class TestConfigWorkHours:
@@ -176,3 +222,79 @@ class TestConfigWorkHours:
         work_start, work_end = render.config.work_hours
         assert work_start == 9
         assert work_end == 18
+
+
+class TestRenderPng:
+    """测试 render_png 调用浏览器的方式"""
+
+    def test_render_png_loads_local_assets_via_file_url(self, render, monkeypatch, tmp_path):
+        """render_png 应先落临时 HTML，再通过 file:// 打开，避免本地资源加载失败"""
+        calls: dict[str, object] = {}
+
+        class DummyLocator:
+            def screenshot(self, path: str):
+                Path(path).write_bytes(b"png")
+
+        class DummyPage:
+            def goto(self, url: str, wait_until: str = "load"):
+                calls["goto"] = (url, wait_until)
+
+            def wait_for_selector(self, *_args, **_kwargs):
+                return None
+
+            def wait_for_function(self, *_args, **_kwargs):
+                return None
+
+            def wait_for_timeout(self, *_args, **_kwargs):
+                return None
+
+            def locator(self, selector: str):
+                calls["locator"] = selector
+                return DummyLocator()
+
+        class DummyBrowser:
+            def new_page(self, **kwargs):
+                calls["new_page"] = kwargs
+                return DummyPage()
+
+            def close(self):
+                calls["closed"] = True
+
+        class DummyChromium:
+            def launch(self):
+                calls["launch"] = True
+                return DummyBrowser()
+
+        class DummyPlaywright:
+            chromium = DummyChromium()
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, exc_type, exc, tb):
+                return False
+
+        monkeypatch.setattr(
+            playwright_sync_api,
+            "sync_playwright",
+            lambda: DummyPlaywright(),
+        )
+
+        output_path = tmp_path / "calendar_week.png"
+        render.render_png(
+            [_make_event(date(2026, 3, 25), "进度会")],
+            output_path=output_path,
+            view="week",
+            focus_date=date(2026, 3, 25),
+            title="日历概览",
+            date_range="3月24日 周二 ~ 3月30日 周一",
+        )
+
+        goto_url = calls["goto"][0]  # type: ignore[index]
+        temp_html_path = Path(unquote(urlparse(goto_url).path))
+
+        assert str(goto_url).startswith("file://")
+        assert calls["goto"][1] == "domcontentloaded"  # type: ignore[index]
+        assert calls["locator"] == "#capture-root"
+        assert output_path.exists()
+        assert not temp_html_path.exists()

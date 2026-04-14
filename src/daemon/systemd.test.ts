@@ -4,9 +4,13 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const execFileMock = vi.hoisted(() => vi.fn());
 
-vi.mock("node:child_process", () => ({
-  execFile: execFileMock,
-}));
+vi.mock("node:child_process", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("node:child_process")>();
+  return {
+    ...actual,
+    execFile: execFileMock,
+  };
+});
 
 import { splitArgsPreservingQuotes } from "./arg-split.js";
 import { parseSystemdExecStart } from "./systemd-unit.js";
@@ -160,40 +164,6 @@ describe("systemd availability", () => {
       });
 
     await expect(isSystemdUserServiceAvailable({ USER: "debian" })).resolves.toBe(true);
-  });
-
-  it("does not fall back to machine scope when --user fails with permission denied", async () => {
-    execFileMock.mockImplementationOnce((_cmd, args, _opts, cb) => {
-      expect(args).toEqual(["--user", "status"]);
-      cb(
-        createExecFileError("Failed to connect to bus: Permission denied", {
-          stderr: "Failed to connect to bus: Permission denied",
-          code: 1,
-        }),
-        "",
-        "",
-      );
-    });
-
-    await expect(isSystemdUserServiceAvailable({ USER: "debian" })).resolves.toBe(false);
-    expect(execFileMock).toHaveBeenCalledTimes(1);
-  });
-
-  it("does not fall back to direct --user when machine scope fails under sudo", async () => {
-    execFileMock.mockImplementationOnce((_cmd, args, _opts, cb) => {
-      assertMachineUserSystemctlArgs(args, "ai", "status");
-      cb(
-        createExecFileError("Failed to connect to bus: No such file or directory", {
-          stderr: "Failed to connect to bus: No such file or directory",
-          code: 1,
-        }),
-        "",
-        "",
-      );
-    });
-
-    await expect(isSystemdUserServiceAvailable({ SUDO_USER: "ai" })).resolves.toBe(false);
-    expect(execFileMock).toHaveBeenCalledTimes(1);
   });
 });
 

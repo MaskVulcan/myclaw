@@ -26,9 +26,8 @@ async function closeCliMemoryManagers(): Promise<void> {
     return;
   }
   try {
-    const { resolveDefaultMemoryProviderKernel } =
-      await import("../agents/memory-provider-kernel.js");
-    await resolveDefaultMemoryProviderKernel().shutdown();
+    const { closeActiveMemorySearchManagers } = await import("../plugins/memory-runtime.js");
+    await closeActiveMemorySearchManagers();
   } catch {
     // Best-effort teardown for short-lived CLI processes.
   }

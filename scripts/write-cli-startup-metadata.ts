@@ -38,6 +38,14 @@ type ExtensionChannelEntry = {
   label: string;
 };
 
+export function resolveRootHelpBundleName(entries: readonly string[]): string | null {
+  const stableBundleName = entries.find((entry) => entry === "root-help.js");
+  if (stableBundleName) {
+    return stableBundleName;
+  }
+  return entries.find((entry) => entry.startsWith("root-help-") && entry.endsWith(".js")) ?? null;
+}
+
 function readBundledChannelCatalogIds(): string[] {
   const entries: ExtensionChannelEntry[] = [];
   for (const dirEntry of readdirSync(extensionsDir, { withFileTypes: true })) {
@@ -77,9 +85,7 @@ function readBundledChannelCatalogIds(): string[] {
 }
 
 async function renderBundledRootHelpText(): Promise<string> {
-  const bundleName = readdirSync(distDir).find(
-    (entry) => entry.startsWith("root-help-") && entry.endsWith(".js"),
-  );
+  const bundleName = resolveRootHelpBundleName(readdirSync(distDir));
   if (!bundleName) {
     throw new Error("No root-help bundle found in dist; cannot write CLI startup metadata.");
   }

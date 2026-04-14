@@ -15,7 +15,7 @@ function readBundledPluginPackageJson(packageJsonPath) {
   }
 }
 
-function collectPluginSourceEntries(packageJson, params = {}) {
+function collectPluginSourceEntries(packageJson) {
   let packageEntries = Array.isArray(packageJson?.openclaw?.extensions)
     ? packageJson.openclaw.extensions.filter(
         (entry) => typeof entry === "string" && entry.trim().length > 0,
@@ -29,10 +29,7 @@ function collectPluginSourceEntries(packageJson, params = {}) {
   if (setupEntry) {
     packageEntries = Array.from(new Set([...packageEntries, setupEntry]));
   }
-  if (packageEntries.length > 0) {
-    return packageEntries;
-  }
-  return params.hasPluginManifest ? ["./index.ts"] : [];
+  return packageEntries.length > 0 ? packageEntries : ["./index.ts"];
 }
 
 function collectTopLevelPublicSurfaceEntries(pluginDir) {
@@ -81,34 +78,26 @@ export function collectBundledPluginBuildEntries(params = {}) {
 
     const pluginDir = path.join(extensionsRoot, dirent.name);
     const manifestPath = path.join(pluginDir, "openclaw.plugin.json");
-    const hasPluginManifest = fs.existsSync(manifestPath);
+    if (!fs.existsSync(manifestPath)) {
+      continue;
+    }
+
     const packageJsonPath = path.join(pluginDir, "package.json");
     const packageJson = readBundledPluginPackageJson(packageJsonPath);
-    const hasPackageJson = packageJson !== null;
-    if (!hasPluginManifest && !hasPackageJson) {
-      continue;
-    }
-
     if (!shouldBuildBundledCluster(dirent.name, env, { packageJson })) {
-      continue;
-    }
-
-    const sourceEntries = Array.from(
-      new Set([
-        ...collectPluginSourceEntries(packageJson, { hasPluginManifest }),
-        ...collectTopLevelPublicSurfaceEntries(pluginDir),
-      ]),
-    );
-    if (sourceEntries.length === 0) {
       continue;
     }
 
     entries.push({
       id: dirent.name,
-      hasPackageJson,
-      hasPluginManifest,
+      hasPackageJson: packageJson !== null,
       packageJson,
-      sourceEntries,
+      sourceEntries: Array.from(
+        new Set([
+          ...collectPluginSourceEntries(packageJson),
+          ...collectTopLevelPublicSurfaceEntries(pluginDir),
+        ]),
+      ),
     });
   }
 
@@ -131,10 +120,8 @@ export function listBundledPluginPackArtifacts(params = {}) {
   const entries = collectBundledPluginBuildEntries(params);
   const artifacts = new Set();
 
-  for (const { id, hasPackageJson, hasPluginManifest, sourceEntries } of entries) {
-    if (hasPluginManifest) {
-      artifacts.add(`dist/extensions/${id}/openclaw.plugin.json`);
-    }
+  for (const { id, hasPackageJson, sourceEntries } of entries) {
+    artifacts.add(`dist/extensions/${id}/openclaw.plugin.json`);
     if (hasPackageJson) {
       artifacts.add(`dist/extensions/${id}/package.json`);
     }

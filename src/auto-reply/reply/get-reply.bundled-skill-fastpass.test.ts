@@ -113,6 +113,29 @@ describe("getReplyFromConfig bundled skill fastpass", () => {
     expect(mocks.initSessionState).not.toHaveBeenCalled();
   });
 
+  it("short-circuits before directive/model flow for weixin direct turns handled by bundled fastpass", async () => {
+    mocks.bundledFastpass.mockResolvedValueOnce({
+      handled: true,
+      payload: { text: "✅ 日程已添加" },
+      reason: "bundled_skill_fastpass_calendar_add",
+    });
+
+    const res = await getReplyFromConfig(
+      buildCtx({
+        Body: "帮我加个日程，明天下午三点开会",
+        BodyForCommands: "帮我加个日程，明天下午三点开会",
+        RawBody: "帮我加个日程，明天下午三点开会",
+        CommandBody: "帮我加个日程，明天下午三点开会",
+      }),
+      undefined,
+      {},
+    );
+
+    expect(res).toEqual({ text: "✅ 日程已添加" });
+    expect(mocks.resolveReplyDirectives).not.toHaveBeenCalled();
+    expect(mocks.initSessionState).not.toHaveBeenCalled();
+  });
+
   it("injects schedule and file skills into downstream directive resolution", async () => {
     await getReplyFromConfig(
       buildCtx({
@@ -127,7 +150,7 @@ describe("getReplyFromConfig bundled skill fastpass", () => {
       {},
     );
 
-    expect(mocks.bundledFastpass).not.toHaveBeenCalled();
+    expect(mocks.bundledFastpass).toHaveBeenCalled();
     expect(mocks.resolveReplyDirectives).toHaveBeenCalledWith(
       expect.objectContaining({
         skillFilter: expect.arrayContaining(["document-processing-pipeline", "smart-calendar"]),
@@ -135,7 +158,7 @@ describe("getReplyFromConfig bundled skill fastpass", () => {
     );
   });
 
-  it("keeps schedule and file skills injected for terse weixin direct turns", async () => {
+  it("keeps terse schedule lookups on the llm path while still injecting schedule skills", async () => {
     await getReplyFromConfig(
       buildCtx({
         Body: "我今天的行程",
@@ -153,5 +176,48 @@ describe("getReplyFromConfig bundled skill fastpass", () => {
         skillFilter: expect.arrayContaining(["document-processing-pipeline", "smart-calendar"]),
       }),
     );
+  });
+
+  it("continues to llm resolution when bundled fastpass throws", async () => {
+    mocks.bundledFastpass.mockRejectedValueOnce(new Error("fastpass exploded"));
+
+    const res = await getReplyFromConfig(
+      buildCtx({
+        Body: "把这周的安排发一下",
+        BodyForCommands: "把这周的安排发一下",
+        RawBody: "把这周的安排发一下",
+        CommandBody: "把这周的安排发一下",
+      }),
+      undefined,
+      {},
+    );
+
+    expect(res).toEqual({ text: "ok" });
+    expect(mocks.resolveReplyDirectives).toHaveBeenCalled();
+  });
+
+  it("skips bundled fastpass for wecom troubleshooting questions and leaves them to llm", async () => {
+    const res = await getReplyFromConfig(
+      buildCtx({
+        Provider: "wecom",
+        Surface: "wecom",
+        OriginatingChannel: "wecom",
+        SessionKey: "agent:main:direct:lijunjie",
+        Body:
+          "你帮我看看，昨晚的日程没有十点发，今天的日程发错日期而且没有天气怎么回事",
+        BodyForCommands:
+          "你帮我看看，昨晚的日程没有十点发，今天的日程发错日期而且没有天气怎么回事",
+        RawBody:
+          "你帮我看看，昨晚的日程没有十点发，今天的日程发错日期而且没有天气怎么回事",
+        CommandBody:
+          "你帮我看看，昨晚的日程没有十点发，今天的日程发错日期而且没有天气怎么回事",
+      }),
+      undefined,
+      {},
+    );
+
+    expect(res).toEqual({ text: "ok" });
+    expect(mocks.bundledFastpass).not.toHaveBeenCalled();
+    expect(mocks.resolveReplyDirectives).toHaveBeenCalled();
   });
 });

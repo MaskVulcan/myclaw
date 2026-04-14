@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
 import type { ReplyPayload } from "../../auto-reply/types.js";
@@ -16,10 +17,14 @@ export type PendingWeixinReminder = {
   payloads: PendingWeixinReminderPayload[];
 };
 
+function normalizeWeixinReminderRecipient(to: string): string {
+  return to.trim().toLowerCase();
+}
+
 function buildPendingReminderKey(
   entry: Pick<PendingWeixinReminder, "accountId" | "to" | "source">,
 ) {
-  return `${entry.accountId}\u0000${entry.to}\u0000${entry.source}`;
+  return `${entry.accountId}\u0000${normalizeWeixinReminderRecipient(entry.to)}\u0000${entry.source}`;
 }
 
 function compactPendingWeixinReminderQueue(entries: PendingWeixinReminder[]) {
@@ -32,6 +37,10 @@ function compactPendingWeixinReminderQueue(entries: PendingWeixinReminder[]) {
 
 function resolvePendingWeixinReminderFilePath(stateDir = resolveStateDir()): string {
   return path.join(stateDir, "openclaw-weixin", "pending-reminders.json");
+}
+
+function createPendingWeixinReminderId(createdAt = Date.now()): string {
+  return `pending-${createdAt}-${randomBytes(4).toString("hex")}`;
 }
 
 function normalizePendingPayload(
@@ -75,7 +84,7 @@ function normalizePendingReminderEntry(value: unknown): PendingWeixinReminder | 
     id:
       typeof record.id === "string" && record.id.trim().length > 0
         ? record.id.trim()
-        : `pending-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`,
+        : createPendingWeixinReminderId(),
     accountId,
     to,
     createdAt:
@@ -144,11 +153,12 @@ export async function enqueuePendingWeixinReminder(params: {
 
   const stateDir = params.stateDir ?? resolveStateDir();
   const existing = await readPendingWeixinReminderQueue(stateDir);
+  const createdAt = params.createdAt ?? Date.now();
   const entry: PendingWeixinReminder = {
-    id: `pending-${params.createdAt ?? Date.now()}-${Math.random().toString(36).slice(2, 10)}`,
+    id: createPendingWeixinReminderId(createdAt),
     accountId,
     to,
-    createdAt: params.createdAt ?? Date.now(),
+    createdAt,
     source: "heartbeat",
     ...(params.reason?.trim() ? { reason: params.reason.trim() } : {}),
     ...(params.sessionKey?.trim() ? { sessionKey: params.sessionKey.trim() } : {}),

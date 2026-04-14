@@ -1,16 +1,17 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { OpenClawConfig } from "../config/config.js";
 
-const { prefetchMock, resolveBackendConfigMock } = vi.hoisted(() => ({
-  prefetchMock: vi.fn(),
-  resolveBackendConfigMock: vi.fn(),
+const { getMemorySearchManagerMock } = vi.hoisted(() => ({
+  getMemorySearchManagerMock: vi.fn(),
 }));
 
-vi.mock("../agents/memory-provider-kernel.js", () => ({
-  resolveDefaultMemoryProviderKernel: () => ({
-    resolveBackendConfig: resolveBackendConfigMock,
-    prefetch: prefetchMock,
-  }),
+const { resolveActiveMemoryBackendConfigMock } = vi.hoisted(() => ({
+  resolveActiveMemoryBackendConfigMock: vi.fn(),
+}));
+
+vi.mock("../plugins/memory-runtime.js", () => ({
+  getActiveMemorySearchManager: getMemorySearchManagerMock,
+  resolveActiveMemoryBackendConfig: resolveActiveMemoryBackendConfigMock,
 }));
 
 import { startGatewayMemoryBackend } from "./server-startup-memory.js";
@@ -28,9 +29,9 @@ function createGatewayLogMock() {
 
 describe("startGatewayMemoryBackend", () => {
   beforeEach(() => {
-    prefetchMock.mockClear();
-    resolveBackendConfigMock.mockReset();
-    resolveBackendConfigMock.mockImplementation(({ cfg }: { cfg: OpenClawConfig }) => ({
+    getMemorySearchManagerMock.mockClear();
+    resolveActiveMemoryBackendConfigMock.mockReset();
+    resolveActiveMemoryBackendConfigMock.mockImplementation(({ cfg }: { cfg: OpenClawConfig }) => ({
       backend: cfg.memory?.backend === "qmd" ? "qmd" : "builtin",
       qmd: cfg.memory?.backend === "qmd" ? {} : undefined,
     }));
@@ -45,7 +46,7 @@ describe("startGatewayMemoryBackend", () => {
 
     await startGatewayMemoryBackend({ cfg, log });
 
-    expect(prefetchMock).not.toHaveBeenCalled();
+    expect(getMemorySearchManagerMock).not.toHaveBeenCalled();
     expect(log.info).not.toHaveBeenCalled();
     expect(log.warn).not.toHaveBeenCalled();
   });
@@ -53,13 +54,13 @@ describe("startGatewayMemoryBackend", () => {
   it("initializes qmd backend for each configured agent", async () => {
     const cfg = createQmdConfig({ list: [{ id: "ops", default: true }, { id: "main" }] });
     const log = createGatewayLogMock();
-    prefetchMock.mockResolvedValue({ manager: { search: vi.fn() } });
+    getMemorySearchManagerMock.mockResolvedValue({ manager: { search: vi.fn() } });
 
     await startGatewayMemoryBackend({ cfg, log });
 
-    expect(prefetchMock).toHaveBeenCalledTimes(2);
-    expect(prefetchMock).toHaveBeenNthCalledWith(1, { cfg, agentId: "ops" });
-    expect(prefetchMock).toHaveBeenNthCalledWith(2, { cfg, agentId: "main" });
+    expect(getMemorySearchManagerMock).toHaveBeenCalledTimes(2);
+    expect(getMemorySearchManagerMock).toHaveBeenNthCalledWith(1, { cfg, agentId: "ops" });
+    expect(getMemorySearchManagerMock).toHaveBeenNthCalledWith(2, { cfg, agentId: "main" });
     expect(log.info).toHaveBeenNthCalledWith(
       1,
       'qmd memory startup initialization armed for agent "ops"',
@@ -74,7 +75,7 @@ describe("startGatewayMemoryBackend", () => {
   it("logs a warning when qmd manager init fails and continues with other agents", async () => {
     const cfg = createQmdConfig({ list: [{ id: "main", default: true }, { id: "ops" }] });
     const log = createGatewayLogMock();
-    prefetchMock
+    getMemorySearchManagerMock
       .mockResolvedValueOnce({ manager: null, error: "qmd missing" })
       .mockResolvedValueOnce({ manager: { search: vi.fn() } });
 
@@ -97,12 +98,12 @@ describe("startGatewayMemoryBackend", () => {
       ],
     });
     const log = createGatewayLogMock();
-    prefetchMock.mockResolvedValue({ manager: { search: vi.fn() } });
+    getMemorySearchManagerMock.mockResolvedValue({ manager: { search: vi.fn() } });
 
     await startGatewayMemoryBackend({ cfg, log });
 
-    expect(prefetchMock).toHaveBeenCalledTimes(1);
-    expect(prefetchMock).toHaveBeenCalledWith({ cfg, agentId: "main" });
+    expect(getMemorySearchManagerMock).toHaveBeenCalledTimes(1);
+    expect(getMemorySearchManagerMock).toHaveBeenCalledWith({ cfg, agentId: "main" });
     expect(log.info).toHaveBeenCalledWith(
       'qmd memory startup initialization armed for agent "main"',
     );

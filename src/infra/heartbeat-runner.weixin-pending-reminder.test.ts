@@ -122,7 +122,7 @@ describe("runHeartbeatOnce Weixin pending reminders", () => {
           {
             id: "old-same-user",
             accountId: "primary",
-            to: "wx-user-1@im.wechat",
+            to: "WX-USER-1@IM.WECHAT",
             createdAt: 1,
             source: "heartbeat",
             payloads: [{ text: "4月3日 周五旧提醒" }],
@@ -215,7 +215,7 @@ describe("runHeartbeatOnce Weixin pending reminders", () => {
       expect(
         queued.some(
           (entry) =>
-            entry.to === "wx-user-1@im.wechat" &&
+            String(entry.to).trim().toLowerCase() === "wx-user-1@im.wechat" &&
             JSON.stringify(entry.payloads) === JSON.stringify([{ text: "4月3日 周五旧提醒" }]),
         ),
       ).toBe(false);

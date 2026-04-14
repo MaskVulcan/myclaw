@@ -5,10 +5,22 @@ const loggerMocks = vi.hoisted(() => ({
   info: vi.fn(),
 }));
 
-vi.mock("../logging/subsystem.js", () => ({
-  createSubsystemLogger: () => ({
+function createMockLogger() {
+  return {
+    isEnabled: () => true,
+    trace: vi.fn(),
+    debug: vi.fn(),
     info: loggerMocks.info,
-  }),
+    warn: vi.fn(),
+    error: vi.fn(),
+    fatal: vi.fn(),
+    raw: vi.fn(),
+    child: vi.fn(() => createMockLogger()),
+  };
+}
+
+vi.mock("../logging/subsystem.js", () => ({
+  createSubsystemLogger: () => createMockLogger(),
 }));
 
 type EnvModule = typeof import("./env.js");

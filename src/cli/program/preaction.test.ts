@@ -33,7 +33,8 @@ vi.mock("../../logging/console.js", () => ({
   routeLogsToStderr: routeLogsToStderrMock,
 }));
 
-vi.mock("../cli-name.js", () => ({
+vi.mock("../cli-name.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../cli-name.js")>()),
   resolveCliName: () => "openclaw",
 }));
 

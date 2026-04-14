@@ -1,17 +1,18 @@
 # openclaw-weixin local backup
 
-This directory stores local backup snapshots for the installed
-`@tencent-weixin/openclaw-weixin` extension when we need to preserve
-production fixes outside the upstream npm package.
+This directory stores repo-side snapshots of the installed
+`@tencent-weixin/openclaw-weixin` extension whenever production fixes must be
+kept outside the upstream npm package.
 
-The snapshot is the repo-side source of truth for local Weixin extension
-hotfixes that are currently running from `~/.openclaw/extensions/openclaw-weixin`.
-If the installed extension is patched again, sync the changed files back into
-the latest snapshot and update its README before relying on the live machine.
+The latest snapshot is the source of truth for the Weixin extension currently
+running from `~/.openclaw/extensions/openclaw-weixin`. If the live extension is
+patched again, sync the changed files back into the newest snapshot, update its
+`README.md`, and keep the maintenance doc in sync.
 
-Current snapshot:
+Current snapshots:
 
-- `2026-04-03/`
+- `2026-04-09/`
+- `2026-04-03/` (legacy pre-upgrade snapshot based on `2.1.1`)
 
-Use the snapshot README and `apply.sh` inside that folder to restore the
-backup onto another machine after installing the official extension.
+Use the snapshot-local `README.md` and `apply.sh` to replay the merged package
+onto a fresh official install.

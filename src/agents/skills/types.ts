@@ -1,5 +1,4 @@
 import type { Skill } from "@mariozechner/pi-coding-agent";
-import type { AgentPackageCatalogMetadata } from "../../agent-packages/catalog-metadata.js";
 
 export type ResolvedPromptSkill = Skill & {
   lightweightSummary?: string;
@@ -39,7 +38,6 @@ export type OpenClawSkillMetadata = {
     config?: string[];
   };
   install?: SkillInstallSpec[];
-  catalog?: AgentPackageCatalogMetadata;
 };
 
 export type SkillInvocationPolicy = {

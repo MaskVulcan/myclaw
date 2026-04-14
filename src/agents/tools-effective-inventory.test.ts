@@ -43,10 +43,8 @@ async function loadHarness(options?: {
   vi.doMock("./channel-tools.js", () => ({
     getChannelAgentToolMeta: (tool: { name: string }) => options?.channelMeta?.[tool.name],
   }));
-  vi.doMock("./policy-kernel.js", () => ({
-    resolveDefaultPolicyKernel: () => ({
-      resolveToolPolicy: () => options?.effectivePolicy ?? {},
-    }),
+  vi.doMock("./pi-tools.policy.js", () => ({
+    resolveEffectiveToolPolicy: () => options?.effectivePolicy ?? {},
   }));
   return await import("./tools-effective-inventory.js");
 }

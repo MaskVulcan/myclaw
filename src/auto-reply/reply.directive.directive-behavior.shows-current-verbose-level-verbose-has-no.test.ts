@@ -179,6 +179,22 @@ describe("directive behavior", () => {
       expect(runEmbeddedPiAgentMock).not.toHaveBeenCalled();
     });
   });
+
+  it("defaults elevated to off even when the sender is allowlisted", async () => {
+    await withTempHome(async (home) => {
+      const text = replyText(
+        await getReplyFromConfig(
+          { ...AUTHORIZED_WHATSAPP_COMMAND, Body: "/elevated" },
+          {},
+          makeAllowlistedElevatedConfig(home),
+        ),
+      );
+
+      expect(text).toContain("Current elevated level: off");
+      expect(text).toContain("Options: on, off, ask, full.");
+    });
+  });
+
   it("persists fast toggles across /status and /fast", async () => {
     await withTempHome(async (home) => {
       const storePath = sessionStorePath(home);

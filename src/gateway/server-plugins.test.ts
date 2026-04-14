@@ -323,6 +323,63 @@ describe("loadGatewayPlugins", () => {
     });
   });
 
+  test("generates an idempotencyKey when plugin subagent runs omit one", async () => {
+    const serverPlugins = serverPluginsModule;
+    const runtime = await createSubagentRuntime(serverPlugins);
+    const scope = {
+      context: createTestContext("request-scope-generated-idempotency"),
+      client: {
+        connect: {
+          scopes: ["operator.admin"],
+        },
+      } as GatewayRequestOptions["client"],
+      isWebchatConnect: () => false,
+    } satisfies PluginRuntimeGatewayRequestScope;
+
+    await gatewayRequestScopeModule.withPluginRuntimeGatewayRequestScope(scope, () =>
+      runtime.run({
+        sessionKey: "s-generated-idem",
+        message: "run without explicit idempotency",
+        deliver: false,
+      }),
+    );
+
+    expect(getLastDispatchedParams()).toMatchObject({
+      sessionKey: "s-generated-idem",
+      message: "run without explicit idempotency",
+      idempotencyKey: expect.any(String),
+    });
+  });
+
+  test("preserves caller-supplied idempotencyKey for plugin subagent runs", async () => {
+    const serverPlugins = serverPluginsModule;
+    const runtime = await createSubagentRuntime(serverPlugins);
+    const scope = {
+      context: createTestContext("request-scope-explicit-idempotency"),
+      client: {
+        connect: {
+          scopes: ["operator.admin"],
+        },
+      } as GatewayRequestOptions["client"],
+      isWebchatConnect: () => false,
+    } satisfies PluginRuntimeGatewayRequestScope;
+
+    await gatewayRequestScopeModule.withPluginRuntimeGatewayRequestScope(scope, () =>
+      runtime.run({
+        sessionKey: "s-explicit-idem",
+        message: "run with explicit idempotency",
+        deliver: false,
+        idempotencyKey: "idem-plugin-run-1",
+      }),
+    );
+
+    expect(getLastDispatchedParams()).toMatchObject({
+      sessionKey: "s-explicit-idem",
+      message: "run with explicit idempotency",
+      idempotencyKey: "idem-plugin-run-1",
+    });
+  });
+
   test("rejects provider/model overrides for fallback runs without explicit authorization", async () => {
     const serverPlugins = serverPluginsModule;
     const runtime = await createSubagentRuntime(serverPlugins);

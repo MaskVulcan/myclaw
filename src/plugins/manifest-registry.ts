@@ -1,9 +1,5 @@
 import fs from "node:fs";
 import path from "node:path";
-import type {
-  AgentPackageCatalogIssue,
-  AgentPackageCatalogMetadata,
-} from "../agent-packages/catalog-metadata.js";
 import type { OpenClawConfig } from "../config/config.js";
 import { resolveUserPath } from "../utils.js";
 import { resolveCompatibilityHostVersion } from "../version.js";
@@ -60,8 +56,6 @@ export type PluginManifestRecord = {
   providerAuthEnvVars?: Record<string, string[]>;
   providerAuthChoices?: PluginManifest["providerAuthChoices"];
   skills: string[];
-  catalog?: AgentPackageCatalogMetadata;
-  catalogIssues?: AgentPackageCatalogIssue[];
   settingsFiles?: string[];
   hooks: string[];
   origin: PluginOrigin;
@@ -237,8 +231,6 @@ function buildRecord(params: {
     providerAuthEnvVars: params.manifest.providerAuthEnvVars,
     providerAuthChoices: params.manifest.providerAuthChoices,
     skills: params.manifest.skills ?? [],
-    catalog: params.manifest.catalog,
-    catalogIssues: params.manifest.catalogIssues,
     settingsFiles: [],
     hooks: [],
     origin: params.candidate.origin,
@@ -300,7 +292,6 @@ function buildBundleRecord(params: {
     providers: [],
     cliBackends: [],
     skills: params.manifest.skills ?? [],
-    catalog: undefined,
     settingsFiles: params.manifest.settingsFiles ?? [],
     hooks: params.manifest.hooks ?? [],
     origin: params.candidate.origin,

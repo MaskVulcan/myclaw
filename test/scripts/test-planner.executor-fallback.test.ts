@@ -33,9 +33,13 @@ describe("test planner executor", () => {
       }, 0);
       return fakeChild;
     });
-    vi.doMock("node:child_process", () => ({
-      spawn: spawnMock,
-    }));
+    vi.doMock("node:child_process", async (importOriginal) => {
+      const actual = await importOriginal<typeof import("node:child_process")>();
+      return {
+        ...actual,
+        spawn: spawnMock,
+      };
+    });
 
     const { executePlan, createExecutionArtifacts } = await importFreshModule<
       typeof import("../../scripts/test-planner/executor.mjs")
@@ -93,9 +97,13 @@ describe("test planner executor", () => {
       }, 0);
       return child;
     });
-    vi.doMock("node:child_process", () => ({
-      spawn: spawnMock,
-    }));
+    vi.doMock("node:child_process", async (importOriginal) => {
+      const actual = await importOriginal<typeof import("node:child_process")>();
+      return {
+        ...actual,
+        spawn: spawnMock,
+      };
+    });
 
     const { executePlan, createExecutionArtifacts } = await importFreshModule<
       typeof import("../../scripts/test-planner/executor.mjs")
@@ -159,9 +167,13 @@ describe("test planner executor", () => {
       }, 0);
       return fakeChild;
     });
-    vi.doMock("node:child_process", () => ({
-      spawn: spawnMock,
-    }));
+    vi.doMock("node:child_process", async (importOriginal) => {
+      const actual = await importOriginal<typeof import("node:child_process")>();
+      return {
+        ...actual,
+        spawn: spawnMock,
+      };
+    });
 
     const { executePlan, createExecutionArtifacts } = await importFreshModule<
       typeof import("../../scripts/test-planner/executor.mjs")

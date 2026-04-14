@@ -143,7 +143,9 @@ export async function evaluateInstallScanPolicy(params: {
     }
   } else if (summary && summary.critical > 0) {
     const detail = summarizeCriticalFindings(params.rootDir, summary.findings);
-    blockMessage = `Blocked ${label}: dangerous code patterns detected. ` + `${detail}`;
+    blockMessage =
+      `Blocked ${label}: dangerous code patterns detected. ` +
+      `${detail}`;
   } else if (summary && (summary.warn > 0 || summary.info > 0)) {
     const detail = summarizeCautionFindings(params.rootDir, summary.findings);
     if (decision === "block") {

@@ -17,6 +17,7 @@ Why this backup exists:
 - proactive Weixin sends can return `HTTP 200` with `{"ret":-2}`
 - scheduled reminder sends should not be treated as success
 - failed scheduled reminders should be queued and retried after the next inbound token refresh
+- the next inbound message should persist the fresh `contextToken` and try flushing pending reminders before slash-command or AI routing early-exits can skip it
 - pending reminders should be isolated per user and only keep the newest failed reminder for the same user
 - cold-start outbound sends should lazily restore persisted `contextToken` state before deciding that context is missing
 
@@ -54,6 +55,7 @@ Backed up files:
 - `src/messaging/send.ts`
 - `src/messaging/send.test.ts`
 - `src/messaging/process-message.ts`
+- `src/messaging/process-message.test.ts`
 - `src/messaging/send-payload.ts`
 - `src/messaging/pending-reminders.ts`
 - `src/messaging/pending-reminders.test.ts`
@@ -81,6 +83,6 @@ Minimal validation after restore:
 
 ```bash
 cd ~/.openclaw/extensions/openclaw-weixin
-npm test -- --run src/messaging/inbound.test.ts src/messaging/pending-reminders.test.ts
+npm test -- --run src/messaging/inbound.test.ts src/messaging/pending-reminders.test.ts src/messaging/process-message.test.ts
 systemctl --user status openclaw-gateway.service --no-pager
 ```

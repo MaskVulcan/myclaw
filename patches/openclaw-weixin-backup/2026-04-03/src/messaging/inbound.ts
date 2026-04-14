@@ -19,8 +19,47 @@ import { resolveStateDir } from "../storage/state-dir.js";
 const contextTokenStore = new Map<string, string>();
 const restoredAccountIds = new Set<string>();
 
+export function normalizeWeixinUserIdForContextKey(userId: string): string {
+  return userId.trim().toLowerCase();
+}
+
 function contextTokenKey(accountId: string, userId: string): string {
-  return `${accountId}:${userId}`;
+  return `${accountId}:${normalizeWeixinUserIdForContextKey(userId)}`;
+}
+
+function findPersistedContextToken(
+  tokens: Record<string, string>,
+  userId: string,
+): string | undefined {
+  const normalizedUserId = normalizeWeixinUserIdForContextKey(userId);
+  if (!normalizedUserId) {
+    return undefined;
+  }
+
+  const normalizedDirect = tokens[normalizedUserId];
+  if (typeof normalizedDirect === "string" && normalizedDirect) {
+    return normalizedDirect;
+  }
+
+  const rawUserId = userId.trim();
+  if (rawUserId && rawUserId !== normalizedUserId) {
+    const rawDirect = tokens[rawUserId];
+    if (typeof rawDirect === "string" && rawDirect) {
+      return rawDirect;
+    }
+  }
+
+  for (const [candidateUserId, token] of Object.entries(tokens)) {
+    if (
+      typeof token === "string" &&
+      token &&
+      normalizeWeixinUserIdForContextKey(candidateUserId) === normalizedUserId
+    ) {
+      return token;
+    }
+  }
+
+  return undefined;
 }
 
 // ---------------------------------------------------------------------------
@@ -52,7 +91,7 @@ function readPersistedContextToken(
     }
     const raw = fs.readFileSync(filePath, "utf-8");
     const tokens = JSON.parse(raw) as Record<string, string>;
-    const token = typeof tokens[userId] === "string" ? tokens[userId] : undefined;
+    const token = findPersistedContextToken(tokens, userId);
     if (!token) {
       return { hasToken: false };
     }
@@ -101,10 +140,28 @@ export function restoreContextTokens(accountId: string): void {
     const raw = fs.readFileSync(filePath, "utf-8");
     const tokens = JSON.parse(raw) as Record<string, string>;
     let count = 0;
+    let rewritePersistedFile = false;
+    const normalizedTokens: Record<string, string> = {};
     for (const [userId, token] of Object.entries(tokens)) {
-      if (typeof token === "string" && token) {
-        contextTokenStore.set(contextTokenKey(accountId, userId), token);
-        count++;
+      if (typeof token !== "string" || !token) continue;
+      const normalizedUserId = normalizeWeixinUserIdForContextKey(userId);
+      if (!normalizedUserId) continue;
+      if (normalizedUserId !== userId) {
+        rewritePersistedFile = true;
+      }
+      normalizedTokens[normalizedUserId] = token;
+      contextTokenStore.set(contextTokenKey(accountId, normalizedUserId), token);
+      count++;
+    }
+    if (rewritePersistedFile) {
+      try {
+        const dir = path.dirname(filePath);
+        fs.mkdirSync(dir, { recursive: true });
+        fs.writeFileSync(filePath, JSON.stringify(normalizedTokens, null, 0), "utf-8");
+      } catch (err) {
+        logger.warn(
+          `restoreContextTokens: failed to rewrite normalized tokens for ${filePath}: ${String(err)}`,
+        );
       }
     }
     logger.info(`restoreContextTokens: restored ${count} tokens for account=${accountId}`);

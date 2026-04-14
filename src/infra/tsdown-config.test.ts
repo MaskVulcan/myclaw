@@ -3,6 +3,7 @@ import tsdownConfig from "../../tsdown.config.ts";
 
 type TsdownConfigEntry = {
   entry?: Record<string, string> | string[];
+  hash?: boolean;
   outDir?: string;
 };
 
@@ -32,13 +33,16 @@ describe("tsdown config", () => {
     });
 
     expect(distGraphs).toHaveLength(1);
+    expect(distGraphs[0]?.hash).toBe(false);
     expect(entryKeys(distGraphs[0])).toEqual(
       expect.arrayContaining([
         "agents/auth-profiles.runtime",
         "agents/pi-model-discovery-runtime",
+        "bundled-skill-fastpass.runtime",
         "index",
         "commands/status.summary.runtime",
         "plugins/provider-runtime.runtime",
+        "session-archive.runtime",
         "plugins/runtime/index",
         "plugin-sdk/compat",
         "plugin-sdk/index",

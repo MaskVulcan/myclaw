@@ -20,22 +20,30 @@ vi.mock("node:fs", async (importOriginal) => {
     constants: { ...actual.constants, X_OK: actual.constants.X_OK ?? 1 },
     accessSync: (p: string, mode?: number) => {
       // `mode` is ignored in tests; we only model "is executable" or "not".
-      if (!state.executables.has(absInMock(p))) {
-        throw new Error(`EACCES: permission denied, access '${p}' (mode=${mode ?? 0})`);
+      if (state.executables.has(absInMock(p))) {
+        return;
       }
+      return actual.accessSync(p, mode);
     },
-    statSync: (p: string) => ({
-      // Avoid throws for non-existent paths; the code under test only cares about isDirectory().
-      isDirectory: () => state.dirs.has(absInMock(p)),
-    }),
+    statSync: (p: string) =>
+      state.dirs.has(absInMock(p))
+        ? {
+            // Avoid touching the real filesystem for synthetic directories used in the test.
+            isDirectory: () => true,
+          }
+        : actual.statSync(p),
   };
 
   return { ...wrapped, default: wrapped };
 });
 
-vi.mock("./env.js", () => ({
-  isTruthyEnvValue: (value?: string) => value === "1" || value === "true",
-}));
+vi.mock("./env.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./env.js")>();
+  return {
+    ...actual,
+    isTruthyEnvValue: (value?: string) => value === "1" || value === "true",
+  };
+});
 
 let ensureOpenClawCliOnPath: typeof import("./path-env.js").ensureOpenClawCliOnPath;
 

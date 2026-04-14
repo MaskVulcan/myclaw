@@ -56,7 +56,6 @@ export function createPluginRecord(
     httpRoutes: 0,
     hookCount: 0,
     configSchema: false,
-    catalog: undefined,
     ...rest,
   };
 }

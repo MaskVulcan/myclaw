@@ -7,28 +7,51 @@ const parseProcCmdlineMock = vi.hoisted(() => vi.fn());
 const isGatewayArgvMock = vi.hoisted(() => vi.fn());
 const findGatewayPidsOnPortSyncMock = vi.hoisted(() => vi.fn());
 
-vi.mock("node:child_process", () => ({
-  spawnSync: (...args: unknown[]) => spawnSyncMock(...args),
-}));
+vi.mock("node:child_process", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("node:child_process")>();
+  return {
+    ...actual,
+    spawnSync: (...args: unknown[]) => spawnSyncMock(...args),
+  };
+});
 
-vi.mock("node:fs", () => ({
-  default: {
+vi.mock("node:fs", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("node:fs")>();
+  const defaultFs = actual.default ?? actual;
+  return {
+    ...actual,
+    default: {
+      ...defaultFs,
+      readFileSync: (...args: unknown[]) => readFileSyncMock(...args),
+    },
     readFileSync: (...args: unknown[]) => readFileSyncMock(...args),
-  },
-}));
+  };
+});
 
-vi.mock("../daemon/cmd-argv.js", () => ({
-  parseCmdScriptCommandLine: (...args: unknown[]) => parseCmdScriptCommandLineMock(...args),
-}));
+vi.mock("../daemon/cmd-argv.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../daemon/cmd-argv.js")>();
+  return {
+    ...actual,
+    parseCmdScriptCommandLine: (...args: unknown[]) => parseCmdScriptCommandLineMock(...args),
+  };
+});
 
-vi.mock("./gateway-process-argv.js", () => ({
-  parseProcCmdline: (...args: unknown[]) => parseProcCmdlineMock(...args),
-  isGatewayArgv: (...args: unknown[]) => isGatewayArgvMock(...args),
-}));
+vi.mock("./gateway-process-argv.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./gateway-process-argv.js")>();
+  return {
+    ...actual,
+    parseProcCmdline: (...args: unknown[]) => parseProcCmdlineMock(...args),
+    isGatewayArgv: (...args: unknown[]) => isGatewayArgvMock(...args),
+  };
+});
 
-vi.mock("./restart-stale-pids.js", () => ({
-  findGatewayPidsOnPortSync: (...args: unknown[]) => findGatewayPidsOnPortSyncMock(...args),
-}));
+vi.mock("./restart-stale-pids.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./restart-stale-pids.js")>();
+  return {
+    ...actual,
+    findGatewayPidsOnPortSync: (...args: unknown[]) => findGatewayPidsOnPortSyncMock(...args),
+  };
+});
 
 const {
   findVerifiedGatewayListenerPidsOnPortSync,

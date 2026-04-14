@@ -7,6 +7,7 @@ import { resolveStateDir } from "../storage/state-dir.js";
 
 import { markdownToPlainText } from "./send.js";
 import { deliverWeixinOutboundPayload } from "./send-payload.js";
+import { normalizeWeixinUserIdForContextKey } from "./inbound.js";
 
 export type PendingWeixinReminderPayload = {
   text?: string;
@@ -29,7 +30,7 @@ function resolveReminderSource(value?: string): string {
 }
 
 function buildReminderKey(entry: Pick<PendingWeixinReminder, "accountId" | "to" | "source">) {
-  return `${entry.accountId}\u0000${entry.to}\u0000${resolveReminderSource(entry.source)}`;
+  return `${entry.accountId}\u0000${normalizeWeixinUserIdForContextKey(entry.to)}\u0000${resolveReminderSource(entry.source)}`;
 }
 
 function compactPendingReminderQueue(entries: PendingWeixinReminder[]): PendingWeixinReminder[] {
@@ -168,7 +169,8 @@ export async function flushPendingRemindersForRecipient(params: {
 }): Promise<{ flushed: number; remaining: number }> {
   const accountId = params.accountId.trim();
   const to = params.to.trim();
-  if (!accountId || !to || !params.opts.contextToken?.trim()) {
+  const normalizedTo = normalizeWeixinUserIdForContextKey(to);
+  if (!accountId || !normalizedTo || !params.opts.contextToken?.trim()) {
     return { flushed: 0, remaining: 0 };
   }
 
@@ -178,7 +180,9 @@ export async function flushPendingRemindersForRecipient(params: {
     await writePendingReminderQueue(compactedQueue);
   }
   const targetEntries = compactedQueue.filter(
-    (entry) => entry.accountId === accountId && entry.to === to,
+    (entry) =>
+      entry.accountId === accountId &&
+      normalizeWeixinUserIdForContextKey(entry.to) === normalizedTo,
   );
   if (targetEntries.length === 0) {
     return { flushed: 0, remaining: 0 };
@@ -218,6 +222,10 @@ export async function flushPendingRemindersForRecipient(params: {
   );
   return {
     flushed: deliveredIds.size,
-    remaining: remaining.filter((entry) => entry.accountId === accountId && entry.to === to).length,
+    remaining: remaining.filter(
+      (entry) =>
+        entry.accountId === accountId &&
+        normalizeWeixinUserIdForContextKey(entry.to) === normalizedTo,
+    ).length,
   };
 }

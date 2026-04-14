@@ -17,6 +17,8 @@ import {
 import { isToolAllowedByPolicies, isToolAllowedByPolicyName } from "./tool-policy-match.js";
 import { normalizeToolName } from "./tool-policy.js";
 
+const DEFAULT_RUNTIME_TOOLS_PROFILE = "coding";
+
 /**
  * Tools always denied for sub-agents regardless of depth.
  * These are system-level or interactive tools that sub-agents should never use.
@@ -250,7 +252,7 @@ export function resolveEffectiveToolPolicy(params: {
   const agentTools = agentConfig?.tools;
   const globalTools = params.config?.tools;
 
-  const profile = agentTools?.profile ?? globalTools?.profile;
+  const profile = agentTools?.profile ?? globalTools?.profile ?? DEFAULT_RUNTIME_TOOLS_PROFILE;
   const providerPolicy = resolveProviderToolPolicy({
     byProvider: globalTools?.byProvider,
     modelProvider: params.modelProvider,

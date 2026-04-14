@@ -1778,14 +1778,14 @@ Talk 模式的默认值（macOS/iOS/Android）。
 
 `tools.profile` 会在 `tools.allow`/`tools.deny` 之前设置基础 allowlist：
 
-本地新手引导会在未设置时，把新的本地配置默认设为 `tools.profile: "coding"`（现有显式配置文件会保留）。
+当 `tools.profile` 未设置时，运行时默认使用 `coding`。本地新手引导也会为新的本地配置写入 `tools.profile: "coding"`，除非你已经选择了显式配置文件。
 
 | Profile     | Includes                                                                                  |
 | ----------- | ----------------------------------------------------------------------------------------- |
 | `minimal`   | 仅 `session_status`                                                                       |
-| `coding`    | `group:fs`、`group:runtime`、`group:sessions`、`group:memory`、`image`                    |
+| `coding`    | `group:fs`、`group:runtime`、`group:sessions`、`group:memory`、`image`（默认）            |
 | `messaging` | `group:messaging`、`sessions_list`、`sessions_history`、`sessions_send`、`session_status` |
-| `full`      | 不限制（等同于未设置）                                                                    |
+| `full`      | 不限制                                                                                    |
 
 ### 工具组
 

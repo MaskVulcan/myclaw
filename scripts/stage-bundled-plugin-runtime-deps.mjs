@@ -5,6 +5,7 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 
 const WINDOWS_UNSAFE_CMD_CHARS_RE = /[&|<>^%\r\n]/;
+const DEFAULT_RUNTIME_DEPS_INSTALL_TIMEOUT_MS = 5 * 60 * 1000;
 
 function readJson(filePath) {
   return JSON.parse(fs.readFileSync(filePath, "utf8"));
@@ -16,6 +17,31 @@ function writeJson(filePath, value) {
 
 function removePathIfExists(targetPath) {
   fs.rmSync(targetPath, { recursive: true, force: true });
+}
+
+export function resolveRuntimeDepsInstallTimeoutMs(env = process.env) {
+  const raw = env.OPENCLAW_RUNTIME_DEPS_INSTALL_TIMEOUT_MS?.trim();
+  if (!raw) {
+    return DEFAULT_RUNTIME_DEPS_INSTALL_TIMEOUT_MS;
+  }
+  const parsed = Number.parseInt(raw, 10);
+  if (!Number.isFinite(parsed) || parsed <= 0) {
+    return DEFAULT_RUNTIME_DEPS_INSTALL_TIMEOUT_MS;
+  }
+  return parsed;
+}
+
+function formatDurationMs(durationMs) {
+  if (durationMs < 1000) {
+    return `${durationMs}ms`;
+  }
+  const seconds = durationMs / 1000;
+  if (seconds < 60) {
+    return `${seconds.toFixed(seconds >= 10 ? 0 : 1)}s`;
+  }
+  const minutes = Math.floor(seconds / 60);
+  const remainderSeconds = Math.round(seconds % 60);
+  return `${minutes}m${String(remainderSeconds).padStart(2, "0")}s`;
 }
 
 function makeTempDir(parentDir, prefix) {
@@ -218,19 +244,32 @@ function buildCmdExeCommandLine(command, args) {
 
 function installPluginRuntimeDeps(params) {
   const { fingerprint, packageJson, pluginDir, pluginId } = params;
+  const env = params.env ?? process.env;
+  const log = params.log ?? console.log;
   const nodeModulesDir = path.join(pluginDir, "node_modules");
   const stampPath = resolveRuntimeDepsStampPath(pluginDir);
   const tempInstallDir = makeTempDir(pluginDir, ".runtime-deps-");
+  const timeoutMs = resolveRuntimeDepsInstallTimeoutMs(env);
   const npmRunner = resolveNpmRunner({
+    env,
     npmArgs: [
       "install",
       "--omit=dev",
       "--silent",
+      "--no-audit",
+      "--no-fund",
       "--ignore-scripts",
       "--legacy-peer-deps",
       "--package-lock=false",
+      "--prefer-offline",
     ],
   });
+  const startedAt = Date.now();
+  log(
+    `[runtime-postbuild] staging bundled runtime deps for ${pluginId} (timeout ${formatDurationMs(
+      timeoutMs,
+    )})`,
+  );
   try {
     writeJson(path.join(tempInstallDir, "package.json"), packageJson);
     const result = spawnSync(npmRunner.command, npmRunner.args, {
@@ -239,8 +278,20 @@ function installPluginRuntimeDeps(params) {
       env: npmRunner.env,
       stdio: "pipe",
       shell: npmRunner.shell,
+      timeout: timeoutMs,
       windowsVerbatimArguments: npmRunner.windowsVerbatimArguments,
     });
+    if (result.error) {
+      const output = [result.stderr, result.stdout].filter(Boolean).join("\n").trim();
+      if (result.error.code === "ETIMEDOUT") {
+        throw new Error(
+          `timed out after ${formatDurationMs(timeoutMs)} while staging bundled runtime deps for ${pluginId}${
+            output ? `: ${output}` : ""
+          }`,
+        );
+      }
+      throw result.error;
+    }
     if (result.status !== 0) {
       const output = [result.stderr, result.stdout].filter(Boolean).join("\n").trim();
       throw new Error(
@@ -261,6 +312,11 @@ function installPluginRuntimeDeps(params) {
       fingerprint,
       generatedAt: new Date().toISOString(),
     });
+    log(
+      `[runtime-postbuild] staged bundled runtime deps for ${pluginId} in ${formatDurationMs(
+        Date.now() - startedAt,
+      )}`,
+    );
   } finally {
     removePathIfExists(tempInstallDir);
   }

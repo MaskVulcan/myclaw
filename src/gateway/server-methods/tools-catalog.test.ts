@@ -15,32 +15,6 @@ vi.mock("../../agents/agent-scope.js", () => ({
 }));
 
 const pluginToolMetaState = new Map<string, { pluginId: string; optional: boolean }>();
-const loadPluginManifestRegistryMock = vi.fn(() => ({
-  plugins: [
-    {
-      id: "voice-call",
-      name: "Voice Call",
-      description: "Voice call plugin",
-      catalog: {
-        category: "communication",
-        tags: ["voice", "telephony"],
-        interactionModes: ["gateway", "tool"],
-        security: {
-          summary: "Places calls via configured provider credentials.",
-        },
-      },
-    },
-    {
-      id: "matrix",
-      name: "Matrix",
-      description: "Matrix plugin",
-      catalog: {
-        category: "messaging",
-      },
-    },
-  ],
-  diagnostics: [],
-}));
 
 vi.mock("../../plugins/tools.js", () => ({
   resolvePluginTools: vi.fn(() => [
@@ -53,10 +27,6 @@ vi.mock("../../plugins/tools.js", () => ({
     },
   ]),
   getPluginToolMeta: vi.fn((tool: { name: string }) => pluginToolMetaState.get(tool.name)),
-}));
-
-vi.mock("../../plugins/manifest-registry.js", () => ({
-  loadPluginManifestRegistry: (...args: unknown[]) => loadPluginManifestRegistryMock(...args),
 }));
 
 type RespondCall = [boolean, unknown?, { code: number; message: string }?];
@@ -80,7 +50,6 @@ function createInvokeParams(params: Record<string, unknown>) {
 describe("tools.catalog handler", () => {
   beforeEach(() => {
     pluginToolMetaState.clear();
-    loadPluginManifestRegistryMock.mockClear();
     pluginToolMetaState.set("voice_call", { pluginId: "voice-call", optional: true });
     pluginToolMetaState.set("matrix_room", { pluginId: "matrix", optional: false });
   });
@@ -134,12 +103,6 @@ describe("tools.catalog handler", () => {
           groups: Array<{
             source: "core" | "plugin";
             pluginId?: string;
-            label: string;
-            description?: string;
-            category?: string;
-            tags?: string[];
-            interactionModes?: string[];
-            securitySummary?: string;
             tools: Array<{
               id: string;
               source: "core" | "plugin";
@@ -151,15 +114,6 @@ describe("tools.catalog handler", () => {
       | undefined;
     const pluginGroups = (payload?.groups ?? []).filter((group) => group.source === "plugin");
     expect(pluginGroups.length).toBeGreaterThan(0);
-    const voiceGroup = pluginGroups.find((group) => group.pluginId === "voice-call");
-    expect(voiceGroup).toMatchObject({
-      label: "Voice Call",
-      description: "Voice call plugin",
-      category: "communication",
-      tags: ["voice", "telephony"],
-      interactionModes: ["gateway", "tool"],
-      securitySummary: "Places calls via configured provider credentials.",
-    });
     const voiceCall = pluginGroups
       .flatMap((group) => group.tools)
       .find((tool) => tool.id === "voice_call");

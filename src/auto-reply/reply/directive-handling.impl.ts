@@ -314,9 +314,7 @@ export async function handleDirectiveOnly(
     !supportsXHighThinking(resolvedProvider, resolvedModel);
 
   const prevElevatedLevel =
-    currentElevatedLevel ??
-    (sessionEntry.elevatedLevel as ElevatedLevel | undefined) ??
-    (elevatedAllowed ? ("on" as ElevatedLevel) : ("off" as ElevatedLevel));
+    currentElevatedLevel ?? (sessionEntry.elevatedLevel as ElevatedLevel | undefined) ?? "off";
   const prevReasoningLevel =
     currentReasoningLevel ?? (sessionEntry.reasoningLevel as ReasoningLevel | undefined) ?? "off";
   let elevatedChanged =

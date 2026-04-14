@@ -65,9 +65,13 @@ vi.mock("../../config/config.js", () => ({
   writeConfigFile: writeConfigFileMock,
 }));
 
-vi.mock("../../config/paths.js", () => ({
-  resolveIsNixMode: resolveIsNixModeMock,
-}));
+vi.mock("../../config/paths.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../config/paths.js")>();
+  return {
+    ...actual,
+    resolveIsNixMode: resolveIsNixModeMock,
+  };
+});
 
 vi.mock("../../config/types.secrets.js", () => ({
   resolveSecretInputRef: resolveSecretInputRefMock,

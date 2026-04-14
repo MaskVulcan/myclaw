@@ -2,9 +2,9 @@ import { createHmac, createHash } from "node:crypto";
 import type { ReasoningLevel, ThinkLevel } from "../auto-reply/thinking.js";
 import { SILENT_REPLY_TOKEN } from "../auto-reply/tokens.js";
 import type { MemoryCitationsMode } from "../config/types.memory.js";
+import { buildMemoryPromptSection } from "../plugins/memory-state.js";
 import { listDeliverableMessageChannels } from "../utils/message-channel.js";
 import type { ResolvedTimeFormat } from "./date-time.js";
-import { resolveDefaultMemoryProviderKernel } from "./memory-provider-kernel.js";
 import type { EmbeddedContextFile } from "./pi-embedded-helpers.js";
 import type { EmbeddedSandboxInfo } from "./pi-embedded-runner/types.js";
 import { sanitizeForPromptLiteral } from "./sanitize-for-prompt.js";
@@ -45,7 +45,7 @@ function buildMemorySection(params: {
   if (params.isMinimal) {
     return [];
   }
-  return resolveDefaultMemoryProviderKernel().systemPromptBlock({
+  return buildMemoryPromptSection({
     availableTools: params.availableTools,
     citationsMode: params.citationsMode,
   });
@@ -246,7 +246,6 @@ export function buildAgentSystemPrompt(params: {
     agents_list: acpSpawnRuntimeEnabled
       ? 'List OpenClaw agent ids allowed for sessions_spawn when runtime="subagent" (not ACP harness ids)'
       : "List OpenClaw agent ids allowed for sessions_spawn",
-    update_plan: "Track a short structured work plan",
     sessions_list: "List other sessions (incl. sub-agents) with filters/last",
     sessions_search: "Search indexed session transcripts and review summaries",
     sessions_history: "Fetch history for another session/sub-agent",
@@ -280,7 +279,6 @@ export function buildAgentSystemPrompt(params: {
     "message",
     "gateway",
     "agents_list",
-    "update_plan",
     "sessions_list",
     "sessions_search",
     "sessions_history",
@@ -307,7 +305,6 @@ export function buildAgentSystemPrompt(params: {
   const normalizedTools = canonicalToolNames.map((tool) => tool.toLowerCase());
   const availableTools = new Set(normalizedTools);
   const hasSessionsSpawn = availableTools.has("sessions_spawn");
-  const hasUpdatePlanTool = availableTools.has("update_plan");
   const acpHarnessSpawnAllowed = hasSessionsSpawn && acpSpawnRuntimeEnabled;
   const externalToolSummaries = new Map<string, string>();
   for (const [key, value] of Object.entries(params.toolSummaries ?? {})) {
@@ -334,8 +331,14 @@ export function buildAgentSystemPrompt(params: {
 
   const hasGateway = availableTools.has("gateway");
   const readToolName = resolveToolName("read");
+  const writeToolName = resolveToolName("write");
+  const editToolName = resolveToolName("edit");
+  const applyPatchToolName = resolveToolName("apply_patch");
   const execToolName = resolveToolName("exec");
   const processToolName = resolveToolName("process");
+  const webSearchToolName = resolveToolName("web_search");
+  const webFetchToolName = resolveToolName("web_fetch");
+  const imageGenerateToolName = resolveToolName("image_generate");
   const extraSystemPrompt = params.extraSystemPrompt?.trim();
   const ownerDisplay = params.ownerDisplay === "hash" ? "hash" : "raw";
   const ownerLine = buildOwnerIdentityLine(
@@ -446,14 +449,6 @@ export function buildAgentSystemPrompt(params: {
         ].join("\n"),
     "TOOLS.md does not control tool availability; it is user guidance for how to use external tools.",
     `For long waits, avoid rapid poll loops: use ${execToolName} with enough yieldMs or ${processToolName}(action=poll, timeout=<ms>).`,
-    ...(hasUpdatePlanTool
-      ? [
-          "For non-trivial multi-step work, keep a short plan updated with `update_plan`.",
-          "Skip `update_plan` for simple tasks, obvious one-step fixes, or work you can finish in a few direct actions.",
-          "When you use `update_plan`, keep exactly one step `in_progress` until the work is done.",
-          "After calling `update_plan`, continue the work and do not repeat the full plan unless the user asks.",
-        ]
-      : []),
     "If a task is more complex or takes longer, spawn a sub-agent. Completion is push-based: it will auto-announce when done.",
     ...(acpHarnessSpawnAllowed
       ? [
@@ -471,6 +466,10 @@ export function buildAgentSystemPrompt(params: {
     "Keep narration brief and value-dense; avoid repeating obvious steps.",
     "Use plain human language for narration unless in a technical context.",
     "When a first-class tool exists for an action, use the tool directly instead of asking the user to run equivalent CLI or slash commands.",
+    `For live external info like weather, news, prices, schedules, or other current events: use ${webSearchToolName} first.`,
+    `Use ${webFetchToolName} only after you have a concrete URL and the search snippet is not enough.`,
+    `For those live-info lookups, do not use ${readToolName}, ${writeToolName}, ${editToolName}, ${applyPatchToolName}, ${execToolName}, or ${imageGenerateToolName} unless the user explicitly asked for workspace edits, commands, or image generation.`,
+    "Do not call tools with empty or guessed required arguments. If a required parameter is missing, ask or choose a better tool.",
     "When exec returns approval-pending, include the concrete /approve command from tool output (with allow-once|allow-always|deny) and do not ask for a different or rotated code.",
     "Treat allow-once as single-command only: if another elevated command needs approval, request a fresh /approve and do not claim prior approval covered it.",
     "When approvals are required, preserve and show the full command/script exactly as provided (including chained operators like &&, ||, |, ;, or multiline shells) so the user can approve what will actually run.",

@@ -240,36 +240,35 @@ describe("buildAgentSystemPrompt", () => {
     );
   });
 
+  it("guides live info lookups toward web_search before other tools", () => {
+    const prompt = buildAgentSystemPrompt({
+      workspaceDir: "/tmp/openclaw",
+      toolNames: ["read", "write", "edit", "apply_patch", "exec", "web_search", "web_fetch"],
+    });
+
+    expect(prompt).toContain(
+      "For live external info like weather, news, prices, schedules, or other current events: use web_search first.",
+    );
+    expect(prompt).toContain(
+      "Use web_fetch only after you have a concrete URL and the search snippet is not enough.",
+    );
+    expect(prompt).toContain(
+      "For those live-info lookups, do not use read, write, edit, apply_patch, exec",
+    );
+    expect(prompt).toContain("Do not call tools with empty or guessed required arguments.");
+  });
+
   it("lists available tools when provided", () => {
     const prompt = buildAgentSystemPrompt({
       workspaceDir: "/tmp/openclaw",
-      toolNames: ["exec", "update_plan", "sessions_list", "sessions_history", "sessions_send"],
+      toolNames: ["exec", "sessions_list", "sessions_search", "sessions_history", "sessions_send"],
     });
 
     expect(prompt).toContain("Tool availability (filtered by policy):");
-    expect(prompt).toContain("update_plan");
     expect(prompt).toContain("sessions_list");
+    expect(prompt).toContain("sessions_search");
     expect(prompt).toContain("sessions_history");
     expect(prompt).toContain("sessions_send");
-  });
-
-  it("adds update_plan guidance only when the tool is available", () => {
-    const withPlanTool = buildAgentSystemPrompt({
-      workspaceDir: "/tmp/openclaw",
-      toolNames: ["exec", "update_plan"],
-    });
-    const withoutPlanTool = buildAgentSystemPrompt({
-      workspaceDir: "/tmp/openclaw",
-      toolNames: ["exec"],
-    });
-
-    expect(withPlanTool).toContain(
-      "For non-trivial multi-step work, keep a short plan updated with `update_plan`.",
-    );
-    expect(withPlanTool).toContain(
-      "When you use `update_plan`, keep exactly one step `in_progress` until the work is done.",
-    );
-    expect(withoutPlanTool).not.toContain("keep a short plan updated with `update_plan`");
   });
 
   it("documents ACP sessions_spawn agent targeting requirements", () => {

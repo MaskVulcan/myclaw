@@ -259,7 +259,7 @@ x-i18n:
 
 - `agents.defaults.workspace`
 - `agents.defaults.model` / `models.providers`（如果选择了 Minimax）
-- `tools.profile`（本地新手引导在未设置时默认设为 `"coding"`；现有显式值会保留）
+- `tools.profile`（运行时在未设置时默认为 `"coding"`；本地新手引导也会写入该值，除非已存在显式配置文件）
 - `gateway.*`（模式、绑定、身份验证、tailscale）
 - `session.dmScope`（本地新手引导在未设置时默认设为 `per-channel-peer`；现有显式值会保留）
 - `channels.telegram.botToken`、`channels.discord.token`、`channels.signal.*`、`channels.imessage.*`

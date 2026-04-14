@@ -39,10 +39,14 @@ const mocks = vi.hoisted(() => ({
   note: vi.fn(),
 }));
 
-vi.mock("../config/paths.js", () => ({
-  resolveGatewayPort: mocks.resolveGatewayPort,
-  resolveIsNixMode: mocks.resolveIsNixMode,
-}));
+vi.mock("../config/paths.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../config/paths.js")>();
+  return {
+    ...actual,
+    resolveGatewayPort: mocks.resolveGatewayPort,
+    resolveIsNixMode: mocks.resolveIsNixMode,
+  };
+});
 
 vi.mock("../config/config.js", () => ({
   writeConfigFile: mocks.writeConfigFile,

@@ -1,6 +1,5 @@
 import type { Skill } from "@mariozechner/pi-coding-agent";
 import JSON5 from "json5";
-import { parseAgentPackageCatalogMetadata } from "../../agent-packages/catalog-metadata.js";
 import { validateRegistryNpmSpec } from "../../infra/npm-registry-spec.js";
 import { parseFrontmatterBlock } from "../../markdown/frontmatter.js";
 import {
@@ -232,7 +231,6 @@ export function resolveOpenClawMetadata(
   frontmatter: ParsedSkillFrontmatter,
 ): OpenClawSkillMetadata | undefined {
   const metadataObj = resolveOpenClawManifestBlock({ frontmatter });
-  const source = metadataObj ?? {};
   const frontmatterCapabilities = normalizeCapabilityIds(
     parseFrontmatterStringList(frontmatter.capabilities),
   );
@@ -255,16 +253,15 @@ export function resolveOpenClawMetadata(
       : progressiveDisclosureRaw?.trim().toLowerCase() === "full"
         ? "full"
         : undefined;
-  const catalog = parseAgentPackageCatalogMetadata(source.catalog).metadata;
   if (
     !metadataObj &&
     frontmatterCapabilities.length === 0 &&
     !capabilitySummary?.trim() &&
-    !progressiveDisclosure &&
-    !catalog
+    !progressiveDisclosure
   ) {
     return undefined;
   }
+  const source = metadataObj ?? {};
   const requires = resolveOpenClawManifestRequires(source);
   const install = resolveOpenClawManifestInstall(source, parseInstallSpec);
   const osRaw = resolveOpenClawManifestOs(source);
@@ -285,7 +282,6 @@ export function resolveOpenClawMetadata(
     os: osRaw.length > 0 ? osRaw : undefined,
     requires: requires,
     install: install.length > 0 ? install : undefined,
-    catalog,
   };
 }
 

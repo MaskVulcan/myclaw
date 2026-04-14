@@ -189,7 +189,7 @@ describe("resolveAgentRoute", () => {
       dmScope: "per-channel-peer" as const,
       channel: "discord" as const,
       peerId: "222222222222222222",
-      expected: "agent:main:discord:direct:alice",
+      expected: "agent:main:direct:alice",
     },
   ])(
     "identityLinks applies to direct-message scopes: $channel $dmScope",
@@ -210,6 +210,51 @@ describe("resolveAgentRoute", () => {
       });
     },
   );
+
+  test("identityLinks collapses per-account-channel-peer across channels and accounts", () => {
+    const cfg: OpenClawConfig = {
+      session: {
+        dmScope: "per-account-channel-peer",
+        identityLinks: {
+          lijunjie: ["wecom:lijunjie", "openclaw-weixin:o9cq80xlx0ztnjhprklxlezdbudi@im.wechat"],
+        },
+      },
+    };
+    const wecomRoute = resolveRoute({
+      cfg,
+      channel: "wecom",
+      accountId: "default",
+      peer: { kind: "direct", id: "LiJunJie" },
+    });
+    const weixinRoute = resolveRoute({
+      cfg,
+      channel: "openclaw-weixin",
+      accountId: "15b6a1154038-im-bot",
+      peer: { kind: "direct", id: "o9cq80xLx0ZtnjhPrkLXLEZDbudI@im.wechat" },
+    });
+
+    expect(wecomRoute.sessionKey).toBe("agent:main:direct:lijunjie");
+    expect(weixinRoute.sessionKey).toBe("agent:main:direct:lijunjie");
+  });
+
+  test("per-account-channel-peer keeps unlinked direct messages isolated", () => {
+    const cfg: OpenClawConfig = {
+      session: {
+        dmScope: "per-account-channel-peer",
+        identityLinks: {
+          lijunjie: ["wecom:lijunjie", "openclaw-weixin:o9cq80xlx0ztnjhprklxlezdbudi@im.wechat"],
+        },
+      },
+    };
+    const route = resolveRoute({
+      cfg,
+      channel: "wecom",
+      accountId: "default",
+      peer: { kind: "direct", id: "another-user" },
+    });
+
+    expect(route.sessionKey).toBe("agent:main:wecom:default:direct:another-user");
+  });
 
   test.each([
     {

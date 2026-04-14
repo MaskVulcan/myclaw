@@ -20,6 +20,7 @@ const scheduleGatewaySigusr1Restart = vi.fn((_opts?: { delayMs?: number; reason?
 const getActiveTaskCount = vi.fn(() => 0);
 const markGatewayDraining = vi.fn();
 const waitForActiveTasks = vi.fn(async (_timeoutMs: number) => ({ drained: true }));
+const clearCommandLane = vi.fn(() => 0);
 const resetAllLanes = vi.fn();
 const restartGatewayProcessWithFreshPid = vi.fn<
   () => { mode: "spawned" | "supervised" | "disabled" | "failed"; pid?: number; detail?: string }
@@ -30,11 +31,22 @@ const abortEmbeddedPiRun = vi.fn(
 const getActiveEmbeddedRunCount = vi.fn(() => 0);
 const waitForActiveEmbeddedRuns = vi.fn(async (_timeoutMs: number) => ({ drained: true }));
 const DRAIN_TIMEOUT_LOG = "drain timeout reached; proceeding with restart";
-const gatewayLog = {
-  info: vi.fn(),
-  warn: vi.fn(),
-  error: vi.fn(),
-};
+function createMockLogger(subsystem = "test") {
+  return {
+    subsystem,
+    isEnabled: vi.fn(() => true),
+    trace: vi.fn(),
+    debug: vi.fn(),
+    info: vi.fn(),
+    warn: vi.fn(),
+    error: vi.fn(),
+    fatal: vi.fn(),
+    raw: vi.fn(),
+    child: vi.fn((name: string) => createMockLogger(`${subsystem}/${name}`)),
+  };
+}
+
+const gatewayLog = createMockLogger("gateway");
 
 vi.mock("../../infra/gateway-lock.js", () => ({
   acquireGatewayLock: (opts?: { port?: number }) => acquireGatewayLock(opts),
@@ -56,6 +68,7 @@ vi.mock("../../process/command-queue.js", () => ({
   getActiveTaskCount: () => getActiveTaskCount(),
   markGatewayDraining: () => markGatewayDraining(),
   waitForActiveTasks: (timeoutMs: number) => waitForActiveTasks(timeoutMs),
+  clearCommandLane: (lane?: string) => clearCommandLane(lane),
   resetAllLanes: () => resetAllLanes(),
 }));
 
@@ -67,7 +80,8 @@ vi.mock("../../agents/pi-embedded-runner/runs.js", () => ({
 }));
 
 vi.mock("../../logging/subsystem.js", () => ({
-  createSubsystemLogger: () => gatewayLog,
+  createSubsystemLogger: (subsystem: string) =>
+    subsystem === "gateway" ? gatewayLog : createMockLogger(subsystem),
 }));
 
 const LOOP_SIGNALS = ["SIGTERM", "SIGINT", "SIGUSR1"] as const;

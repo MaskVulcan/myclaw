@@ -64,23 +64,4 @@ describe("resolveOpenClawMetadata install validation", () => {
     });
     expect(install).toBeUndefined();
   });
-
-  it("parses catalog metadata from the openclaw block", () => {
-    const metadata = resolveOpenClawMetadata({
-      metadata:
-        '{"openclaw":{"catalog":{"category":"automation","tags":["cli","crawler"],"interactionModes":["cli","tool"],"examples":[{"description":"Run the crawler","command":"crawl https://example.com"}]}}}',
-    });
-
-    expect(metadata?.catalog).toEqual({
-      category: "automation",
-      tags: ["cli", "crawler"],
-      interactionModes: ["cli", "tool"],
-      examples: [
-        {
-          description: "Run the crawler",
-          command: "crawl https://example.com",
-        },
-      ],
-    });
-  });
 });

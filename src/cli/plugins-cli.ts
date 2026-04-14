@@ -6,7 +6,6 @@ import { loadConfig, writeConfigFile } from "../config/config.js";
 import { resolveStateDir } from "../config/paths.js";
 import type { PluginInstallRecord } from "../config/types.plugins.js";
 import { parseClawHubPluginSpec } from "../infra/clawhub.js";
-import { searchPluginsFromClawHub } from "../plugins/clawhub.js";
 import { enablePluginInConfig } from "../plugins/enable.js";
 import { listMarketplacePlugins } from "../plugins/marketplace.js";
 import type { PluginRecord } from "../plugins/registry.js";
@@ -23,7 +22,6 @@ import {
   resolveUninstallDirectoryTarget,
   uninstallPlugin,
 } from "../plugins/uninstall.js";
-import { buildPluginCatalogValidationReport } from "../plugins/validation.js";
 import { defaultRuntime } from "../runtime.js";
 import { formatDocsLink } from "../terminal/links.js";
 import { getTerminalTableWidth, renderTable } from "../terminal/table.js";
@@ -57,17 +55,6 @@ export type PluginUpdateOptions = {
 
 export type PluginMarketplaceListOptions = {
   json?: boolean;
-};
-
-export type PluginSearchOptions = {
-  json?: boolean;
-  limit?: number;
-  family?: "all" | "code-plugin" | "bundle-plugin";
-};
-
-export type PluginValidateOptions = {
-  json?: boolean;
-  all?: boolean;
 };
 
 export type PluginUninstallOptions = {
@@ -132,11 +119,9 @@ function formatPluginLine(plugin: PluginRecord, verbose = false): string {
       )
     : theme.muted("(no description)");
   const format = plugin.format ?? "openclaw";
-  const catalogSummary = formatPluginCatalogSummary(plugin);
 
   if (!verbose) {
-    const catalogSuffix = catalogSummary ? ` ${theme.muted(`(${catalogSummary})`)}` : "";
-    return `${name}${idSuffix} ${status} ${theme.muted(`[${format}]`)} - ${desc}${catalogSuffix}`;
+    return `${name}${idSuffix} ${status} ${theme.muted(`[${format}]`)} - ${desc}`;
   }
 
   const parts = [
@@ -151,9 +136,6 @@ function formatPluginLine(plugin: PluginRecord, verbose = false): string {
   if (plugin.version) {
     parts.push(`  version: ${plugin.version}`);
   }
-  if (catalogSummary) {
-    parts.push(`  catalog: ${catalogSummary}`);
-  }
   if (plugin.providerIds.length > 0) {
     parts.push(`  providers: ${plugin.providerIds.join(", ")}`);
   }
@@ -161,34 +143,6 @@ function formatPluginLine(plugin: PluginRecord, verbose = false): string {
     parts.push(theme.error(`  error: ${plugin.error}`));
   }
   return parts.join("\n");
-}
-
-function formatPluginCatalogSummary(plugin: Pick<PluginRecord, "catalog">): string {
-  const catalog = plugin.catalog;
-  if (!catalog) {
-    return "";
-  }
-  const parts: string[] = [];
-  if (catalog.category) {
-    parts.push(catalog.category);
-  }
-  if (catalog.interactionModes && catalog.interactionModes.length > 0) {
-    parts.push(catalog.interactionModes.join("/"));
-  }
-  if (catalog.tags && catalog.tags.length > 0) {
-    parts.push(catalog.tags.slice(0, 3).join(", "));
-  }
-  return parts.join(" | ");
-}
-
-function formatValidationStatus(status: "pass" | "warn" | "fail"): string {
-  if (status === "pass") {
-    return theme.success("pass");
-  }
-  if (status === "warn") {
-    return theme.warn("warn");
-  }
-  return theme.error("fail");
 }
 
 function formatInspectSection(title: string, lines: string[]): string[] {
@@ -302,14 +256,11 @@ export function registerPluginsCli(program: Command) {
         const usedRoots = new Set<keyof typeof sourceRoots>();
         const rows = list.map((plugin) => {
           const desc = plugin.description ? theme.muted(plugin.description) : "";
-          const catalog = formatPluginCatalogSummary(plugin);
           const formattedSource = formatPluginSourceForTable(plugin, sourceRoots);
           if (formattedSource.rootKey) {
             usedRoots.add(formattedSource.rootKey);
           }
-          const sourceLine = [formattedSource.value, desc, catalog ? theme.muted(catalog) : ""]
-            .filter(Boolean)
-            .join("\n");
+          const sourceLine = desc ? `${formattedSource.value}\n${desc}` : formattedSource.value;
           return {
             Name: plugin.name || plugin.id,
             ID: plugin.name && plugin.name !== plugin.id ? plugin.id : "",
@@ -363,50 +314,6 @@ export function registerPluginsCli(program: Command) {
         lines.push("");
       }
       defaultRuntime.log(lines.join("\n").trim());
-    });
-
-  plugins
-    .command("search")
-    .description("Search ClawHub plugins")
-    .argument("[query...]", "Optional search query")
-    .option("--limit <n>", "Max results", (value) => Number.parseInt(value, 10))
-    .option("--family <family>", "all, code-plugin, or bundle-plugin", "all")
-    .option("--json", "Print JSON", false)
-    .action(async (queryParts: string[], opts: PluginSearchOptions) => {
-      try {
-        const family =
-          opts.family === "code-plugin" || opts.family === "bundle-plugin" ? opts.family : "all";
-        const results = await searchPluginsFromClawHub({
-          query: queryParts.join(" ").trim() || undefined,
-          limit: opts.limit,
-          family,
-        });
-        if (opts.json) {
-          defaultRuntime.writeJson({ results });
-          return;
-        }
-        if (results.length === 0) {
-          defaultRuntime.log("No ClawHub plugins found.");
-          return;
-        }
-        for (const entry of results) {
-          const version = entry.package.latestVersion ? ` v${entry.package.latestVersion}` : "";
-          const summary = entry.package.summary ? `  ${entry.package.summary}` : "";
-          const verification = entry.package.verificationTier
-            ? ` ${theme.muted(`[${entry.package.verificationTier}]`)}`
-            : "";
-          const tags =
-            entry.package.capabilityTags && entry.package.capabilityTags.length > 0
-              ? ` ${theme.muted(`(${entry.package.capabilityTags.slice(0, 3).join(", ")})`)}`
-              : "";
-          defaultRuntime.log(
-            `${entry.package.name}${version}  ${entry.package.displayName} ${theme.muted(`[${entry.package.family}/${entry.package.channel}]`)}${verification}${tags}${summary}`,
-          );
-        }
-      } catch (err) {
-        defaultRuntime.error(String(err));
-        defaultRuntime.exit(1);
-      }
     });
 
   plugins
@@ -529,9 +436,6 @@ export function registerPluginsCli(program: Command) {
       if (inspect.plugin.version) {
         lines.push(`${theme.muted("Version:")} ${inspect.plugin.version}`);
       }
-      if (inspect.plugin.catalog) {
-        lines.push(`${theme.muted("Catalog:")} ${formatPluginCatalogSummary(inspect.plugin)}`);
-      }
       lines.push(`${theme.muted("Shape:")} ${inspect.shape}`);
       lines.push(`${theme.muted("Capability mode:")} ${inspect.capabilityMode}`);
       lines.push(
@@ -551,68 +455,6 @@ export function registerPluginsCli(program: Command) {
           ),
         ),
       );
-      if (inspect.plugin.catalog) {
-        const catalogLines: string[] = [];
-        if (inspect.plugin.catalog.category) {
-          catalogLines.push(`category: ${inspect.plugin.catalog.category}`);
-        }
-        if (inspect.plugin.catalog.tags && inspect.plugin.catalog.tags.length > 0) {
-          catalogLines.push(`tags: ${inspect.plugin.catalog.tags.join(", ")}`);
-        }
-        if (
-          inspect.plugin.catalog.interactionModes &&
-          inspect.plugin.catalog.interactionModes.length > 0
-        ) {
-          catalogLines.push(
-            `interaction modes: ${inspect.plugin.catalog.interactionModes.join(", ")}`,
-          );
-        }
-        if (
-          inspect.plugin.catalog.prerequisites &&
-          inspect.plugin.catalog.prerequisites.length > 0
-        ) {
-          catalogLines.push(`prerequisites: ${inspect.plugin.catalog.prerequisites.join(", ")}`);
-        }
-        if (inspect.plugin.catalog.examples && inspect.plugin.catalog.examples.length > 0) {
-          for (const example of inspect.plugin.catalog.examples) {
-            const exampleParts = [
-              example.title,
-              example.description,
-              example.command ? `cmd: ${example.command}` : undefined,
-              example.prompt ? `prompt: ${example.prompt}` : undefined,
-            ].filter((entry): entry is string => Boolean(entry));
-            catalogLines.push(`example: ${exampleParts.join(" | ")}`);
-          }
-        }
-        if (inspect.plugin.catalog.security?.summary) {
-          catalogLines.push(`security: ${inspect.plugin.catalog.security.summary}`);
-        }
-        if (
-          inspect.plugin.catalog.security?.safeDefaults &&
-          inspect.plugin.catalog.security.safeDefaults.length > 0
-        ) {
-          catalogLines.push(
-            `safe defaults: ${inspect.plugin.catalog.security.safeDefaults.join(", ")}`,
-          );
-        }
-        if (
-          inspect.plugin.catalog.quality?.signals &&
-          inspect.plugin.catalog.quality.signals.length > 0
-        ) {
-          catalogLines.push(
-            `quality signals: ${inspect.plugin.catalog.quality.signals.join(", ")}`,
-          );
-        }
-        if (
-          inspect.plugin.catalog.quality?.testStrategy &&
-          inspect.plugin.catalog.quality.testStrategy.length > 0
-        ) {
-          catalogLines.push(
-            `test strategy: ${inspect.plugin.catalog.quality.testStrategy.join(", ")}`,
-          );
-        }
-        lines.push(...formatInspectSection("Catalog", catalogLines));
-      }
       lines.push(
         ...formatInspectSection(
           "Typed hooks",
@@ -693,130 +535,6 @@ export function registerPluginsCli(program: Command) {
         lines.push("", `${theme.error("Error:")} ${inspect.plugin.error}`);
       }
       defaultRuntime.log(lines.join("\n"));
-    });
-
-  plugins
-    .command("validate")
-    .description("Validate plugin catalog/discovery metadata")
-    .argument("[id]", "Optional plugin id")
-    .option("--all", "Validate all discovered plugins", false)
-    .option("--json", "Print JSON", false)
-    .action((id: string | undefined, opts: PluginValidateOptions) => {
-      if (id && opts.all) {
-        defaultRuntime.error("Pass either a plugin id or --all, not both.");
-        return defaultRuntime.exit(1);
-      }
-
-      const cfg = loadConfig();
-      const report = buildPluginCatalogValidationReport({ config: cfg });
-      const pluginsToShow =
-        !id || opts.all
-          ? report.plugins
-          : report.plugins.filter((plugin) => plugin.id === id || plugin.name === id);
-
-      if (id && pluginsToShow.length === 0) {
-        defaultRuntime.error(`Plugin not found: ${id}`);
-        return defaultRuntime.exit(1);
-      }
-
-      const selectedIds = new Set(pluginsToShow.map((plugin) => plugin.id));
-      const diagnostics =
-        !id || opts.all
-          ? report.diagnostics
-          : report.diagnostics.filter(
-              (diag) => typeof diag.pluginId === "string" && selectedIds.has(diag.pluginId),
-            );
-      const summary = {
-        total: pluginsToShow.length,
-        pass: pluginsToShow.filter((entry) => entry.status === "pass").length,
-        warn: pluginsToShow.filter((entry) => entry.status === "warn").length,
-        fail: pluginsToShow.filter((entry) => entry.status === "fail").length,
-        warningCount: pluginsToShow
-          .flatMap((entry) => entry.issues)
-          .filter((issue) => issue.level === "warn").length,
-        errorCount: pluginsToShow
-          .flatMap((entry) => entry.issues)
-          .filter((issue) => issue.level === "error").length,
-      };
-
-      if (opts.json) {
-        defaultRuntime.writeJson({
-          workspaceDir: report.workspaceDir,
-          summary,
-          diagnostics,
-          plugins: pluginsToShow,
-        });
-      } else if (id && pluginsToShow.length === 1) {
-        const plugin = pluginsToShow[0];
-        const lines = [
-          `${theme.heading(plugin.name || plugin.id)} ${formatValidationStatus(plugin.status)}`,
-          `${theme.muted("Manifest:")} ${shortenHomePath(plugin.manifestPath)}`,
-        ];
-        if (plugin.catalog?.category) {
-          lines.push(`${theme.muted("Category:")} ${plugin.catalog.category}`);
-        }
-        lines.push("");
-        if (plugin.issues.length === 0) {
-          lines.push(theme.success("No validation issues found."));
-        } else {
-          lines.push(theme.heading("Issues:"));
-          for (const issue of plugin.issues) {
-            const marker = issue.level === "error" ? theme.error("error") : theme.warn("warn");
-            lines.push(`  [${marker}] ${issue.field}: ${issue.message}`);
-          }
-        }
-        if (diagnostics.length > 0) {
-          lines.push("");
-          lines.push(theme.heading("Diagnostics:"));
-          for (const diag of diagnostics) {
-            lines.push(`  [${diag.level}] ${diag.message}`);
-          }
-        }
-        defaultRuntime.log(lines.join("\n"));
-      } else {
-        const rows = pluginsToShow.map((plugin) => ({
-          Status: formatValidationStatus(plugin.status),
-          Plugin: plugin.name || plugin.id,
-          Category: plugin.catalog?.category ?? "",
-          Issues:
-            plugin.issues.length > 0
-              ? theme.muted(
-                  plugin.issues
-                    .slice(0, 2)
-                    .map((issue) => issue.message)
-                    .join("; "),
-                )
-              : theme.success("clean"),
-        }));
-        defaultRuntime.log(
-          [
-            `${theme.heading("Plugin Catalog Validation")} ${theme.muted(`(${summary.pass}/${summary.total} clean)`)}`,
-            renderTable({
-              width: getTerminalTableWidth(),
-              columns: [
-                { key: "Status", header: "Status", minWidth: 8 },
-                { key: "Plugin", header: "Plugin", minWidth: 18, flex: true },
-                { key: "Category", header: "Category", minWidth: 14 },
-                { key: "Issues", header: "Issues", minWidth: 32, flex: true },
-              ],
-              rows,
-            }).trimEnd(),
-            ...(diagnostics.length > 0
-              ? [
-                  "",
-                  theme.heading("Diagnostics:"),
-                  ...diagnostics.map(
-                    (diag) => `- ${diag.pluginId ? `${diag.pluginId}: ` : ""}${diag.message}`,
-                  ),
-                ]
-              : []),
-          ].join("\n"),
-        );
-      }
-
-      if (summary.fail > 0 || diagnostics.some((diag) => diag.level === "error")) {
-        defaultRuntime.exit(1);
-      }
     });
 
   plugins

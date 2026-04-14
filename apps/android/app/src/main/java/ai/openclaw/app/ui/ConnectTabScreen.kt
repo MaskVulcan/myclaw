@@ -240,13 +240,9 @@ fun ConnectTabScreen(viewModel: MainViewModel) {
             resolveGatewayConnectConfig(
               useSetupCode = inputMode == ConnectInputMode.SetupCode,
               setupCode = setupCode,
-              savedManualHost = manualHost,
-              savedManualPort = manualPort.toString(),
-              savedManualTls = manualTls,
-              manualHostInput = manualHostInput,
-              manualPortInput = manualPortInput,
-              manualTlsInput = manualTlsInput,
-              fallbackBootstrapToken = gatewayBootstrapToken,
+              manualHost = manualHostInput,
+              manualPort = manualPortInput,
+              manualTls = manualTlsInput,
               fallbackToken = gatewayToken,
               fallbackPassword = passwordInput,
             )
@@ -254,23 +250,9 @@ fun ConnectTabScreen(viewModel: MainViewModel) {
           if (config == null) {
             validationText =
               if (inputMode == ConnectInputMode.SetupCode) {
-                val parsedSetup = decodeGatewaySetupCode(setupCode)
-                if (parsedSetup == null) {
-                  "Paste a valid setup code to connect."
-                } else {
-                  val parsedGateway = parseGatewayEndpointResult(parsedSetup.url)
-                  gatewayEndpointValidationMessage(
-                    parsedGateway.error ?: GatewayEndpointValidationError.INVALID_URL,
-                    GatewayEndpointInputSource.SETUP_CODE,
-                  )
-                }
+                "Paste a valid setup code to connect."
               } else {
-                val manualUrl = composeGatewayManualUrl(manualHostInput, manualPortInput, manualTlsInput)
-                val parsedGateway = manualUrl?.let(::parseGatewayEndpointResult)
-                gatewayEndpointValidationMessage(
-                  parsedGateway?.error ?: GatewayEndpointValidationError.INVALID_URL,
-                  GatewayEndpointInputSource.MANUAL,
-                )
+                "Enter a valid manual host and port to connect."
               }
             return@Button
           }

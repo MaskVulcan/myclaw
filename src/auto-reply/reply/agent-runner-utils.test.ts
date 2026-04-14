@@ -300,6 +300,56 @@ describe("agent-runner-utils", () => {
     expect(plan?.bypassFastPassReason).toBe("complex_question");
   });
 
+  it("bypasses fast-pass for weather lookups that need live web data", () => {
+    const run = makeRun({
+      config: {
+        agents: {
+          defaults: {
+            multiStageRouting: {
+              enabled: true,
+            },
+          },
+        },
+      },
+    });
+
+    const plan = resolveMultiStageRoutingPlan({
+      run,
+      hasImages: false,
+      isHeartbeat: false,
+      sessionCtx: {
+        BodyForCommands: "帮我查下香港接下来三天的天气",
+      },
+    });
+
+    expect(plan?.bypassFastPassReason).toBe("external_lookup");
+  });
+
+  it("bypasses fast-pass for explicit online search requests", () => {
+    const run = makeRun({
+      config: {
+        agents: {
+          defaults: {
+            multiStageRouting: {
+              enabled: true,
+            },
+          },
+        },
+      },
+    });
+
+    const plan = resolveMultiStageRoutingPlan({
+      run,
+      hasImages: false,
+      isHeartbeat: false,
+      sessionCtx: {
+        BodyForCommands: "联网搜一下今天 AI 新闻",
+      },
+    });
+
+    expect(plan?.bypassFastPassReason).toBe("external_lookup");
+  });
+
   it("keeps fast-pass enabled for trivial greetings", () => {
     const run = makeRun({
       config: {

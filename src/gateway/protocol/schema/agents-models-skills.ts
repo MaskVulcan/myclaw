@@ -279,28 +279,12 @@ export const ToolCatalogEntrySchema = Type.Object(
   { additionalProperties: false },
 );
 
-export const ToolCatalogInteractionModeSchema = Type.Union([
-  Type.Literal("cli"),
-  Type.Literal("repl"),
-  Type.Literal("json"),
-  Type.Literal("tool"),
-  Type.Literal("gateway"),
-  Type.Literal("hook"),
-  Type.Literal("mcp"),
-  Type.Literal("daemon"),
-]);
-
 export const ToolCatalogGroupSchema = Type.Object(
   {
     id: NonEmptyString,
     label: NonEmptyString,
     source: Type.Union([Type.Literal("core"), Type.Literal("plugin")]),
     pluginId: Type.Optional(NonEmptyString),
-    description: Type.Optional(Type.String()),
-    category: Type.Optional(NonEmptyString),
-    tags: Type.Optional(Type.Array(NonEmptyString)),
-    interactionModes: Type.Optional(Type.Array(ToolCatalogInteractionModeSchema)),
-    securitySummary: Type.Optional(Type.String()),
     tools: Type.Array(ToolCatalogEntrySchema),
   },
   { additionalProperties: false },

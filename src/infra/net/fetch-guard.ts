@@ -107,92 +107,8 @@ function assertExplicitProxySupportsPinnedDns(
   }
 }
 
-async function assertExplicitProxyAllowed(
-  dispatcherPolicy: PinnedDispatcherPolicy | undefined,
-  lookupFn: LookupFn | undefined,
-  policy: SsrFPolicy | undefined,
-): Promise<void> {
-  if (!dispatcherPolicy || dispatcherPolicy.mode !== "explicit-proxy") {
-    return;
-  }
-
-  let parsedProxyUrl: URL;
-  try {
-    parsedProxyUrl = new URL(dispatcherPolicy.proxyUrl);
-  } catch {
-    throw new Error("Invalid explicit proxy URL");
-  }
-
-  if (!["http:", "https:"].includes(parsedProxyUrl.protocol)) {
-    throw new Error("Explicit proxy URL must use http or https");
-  }
-
-  await resolvePinnedHostnameWithPolicy(parsedProxyUrl.hostname, {
-    lookupFn,
-    policy: policy ? { ...policy, hostnameAllowlist: undefined } : undefined,
-  });
-}
-
 function isRedirectStatus(status: number): boolean {
   return status === 301 || status === 302 || status === 303 || status === 307 || status === 308;
-}
-
-function dropBodyHeaders(headers?: HeadersInit): HeadersInit | undefined {
-  if (!headers) {
-    return headers;
-  }
-  const nextHeaders = new Headers(headers);
-  nextHeaders.delete("content-encoding");
-  nextHeaders.delete("content-language");
-  nextHeaders.delete("content-length");
-  nextHeaders.delete("content-location");
-  nextHeaders.delete("content-type");
-  nextHeaders.delete("transfer-encoding");
-  return nextHeaders;
-}
-
-function rewriteRedirectInitForMethod(params: {
-  init?: RequestInit;
-  status: number;
-}): RequestInit | undefined {
-  const { init, status } = params;
-  if (!init) {
-    return init;
-  }
-
-  const currentMethod = init.method?.toUpperCase() ?? "GET";
-  const shouldForceGet =
-    status === 303
-      ? currentMethod !== "GET" && currentMethod !== "HEAD"
-      : (status === 301 || status === 302) && currentMethod === "POST";
-
-  if (!shouldForceGet) {
-    return init;
-  }
-
-  return {
-    ...init,
-    method: "GET",
-    body: undefined,
-    headers: dropBodyHeaders(init.headers),
-  };
-}
-
-function rewriteRedirectInitForCrossOrigin(init?: RequestInit): RequestInit | undefined {
-  if (!init) {
-    return init;
-  }
-
-  const currentMethod = init.method?.toUpperCase() ?? "GET";
-  if (currentMethod === "GET" || currentMethod === "HEAD") {
-    return init;
-  }
-
-  return {
-    ...init,
-    body: undefined,
-    headers: dropBodyHeaders(init.headers),
-  };
 }
 
 function retainSafeHeadersForCrossOriginRedirect(init?: RequestInit): RequestInit | undefined {
@@ -236,7 +152,7 @@ export async function fetchWithSsrFGuard(params: GuardedFetchOptions): Promise<G
     await closeDispatcher(dispatcher ?? undefined);
   };
 
-  const visited = new Set<string>([params.url]);
+  const visited = new Set<string>();
   let currentUrl = params.url;
   let currentInit = params.init ? { ...params.init } : undefined;
   let redirectCount = 0;
@@ -257,7 +173,6 @@ export async function fetchWithSsrFGuard(params: GuardedFetchOptions): Promise<G
     let dispatcher: Dispatcher | null = null;
     try {
       assertExplicitProxySupportsPinnedDns(parsedUrl, params.dispatcherPolicy, params.pinDns);
-      await assertExplicitProxyAllowed(params.dispatcherPolicy, params.lookupFn, params.policy);
       const pinned = await resolvePinnedHostnameWithPolicy(parsedUrl.hostname, {
         lookupFn: params.lookupFn,
         policy: params.policy,
@@ -297,12 +212,7 @@ export async function fetchWithSsrFGuard(params: GuardedFetchOptions): Promise<G
           await release(dispatcher);
           throw new Error("Redirect loop detected");
         }
-        currentInit = rewriteRedirectInitForMethod({
-          init: currentInit,
-          status: response.status,
-        });
         if (nextParsedUrl.origin !== parsedUrl.origin) {
-          currentInit = rewriteRedirectInitForCrossOrigin(currentInit);
           currentInit = retainSafeHeadersForCrossOriginRedirect(currentInit);
         }
         visited.add(nextUrl);

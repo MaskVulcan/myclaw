@@ -185,7 +185,7 @@ export const weixinPlugin: ChannelPlugin<ResolvedWeixinAccount> = {
   messaging: {
     targetResolver: {
       // Weixin user IDs always end with @im.wechat; treat as direct IDs, skip directory lookup.
-      looksLikeId: (raw) => raw.endsWith("@im.wechat"),
+      looksLikeId: (raw) => raw.trim().toLowerCase().endsWith("@im.wechat"),
     },
   },
   agentPrompt: {

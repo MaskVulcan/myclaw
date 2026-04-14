@@ -260,8 +260,15 @@ const resolveEntryTimingEstimator = (entry, context) => {
   return null;
 };
 
-const splitFilesByDurationBudget = (files, targetDurationMs, estimateDurationMs) => {
-  if (!Number.isFinite(targetDurationMs) || targetDurationMs <= 0 || files.length <= 1) {
+const splitFilesByDurationBudget = (
+  files,
+  targetDurationMs,
+  estimateDurationMs,
+  { maxFilesPerBatch = 0 } = {},
+) => {
+  const durationBudgetEnabled = Number.isFinite(targetDurationMs) && targetDurationMs > 0;
+  const fileBudgetEnabled = Number.isFinite(maxFilesPerBatch) && maxFilesPerBatch > 0;
+  if ((!durationBudgetEnabled && !fileBudgetEnabled) || files.length <= 1) {
     return [files];
   }
 
@@ -271,7 +278,11 @@ const splitFilesByDurationBudget = (files, targetDurationMs, estimateDurationMs)
 
   for (const file of files) {
     const durationMs = estimateDurationMs(file);
-    if (currentBatch.length > 0 && currentDurationMs + durationMs > targetDurationMs) {
+    const wouldExceedDurationBudget =
+      durationBudgetEnabled && currentBatch.length > 0 && currentDurationMs + durationMs > targetDurationMs;
+    const wouldExceedFileBudget =
+      fileBudgetEnabled && currentBatch.length >= maxFilesPerBatch;
+    if (wouldExceedDurationBudget || wouldExceedFileBudget) {
       batches.push(currentBatch);
       currentBatch = [];
       currentDurationMs = 0;
@@ -492,6 +503,11 @@ const buildDefaultUnits = (context, request) => {
     "OPENCLAW_TEST_UNIT_FAST_BATCH_TARGET_MS",
     defaultUnitFastBatchTargetMs,
   );
+  const unitFastBatchMaxFiles = parseEnvNumber(
+    env,
+    "OPENCLAW_TEST_UNIT_FAST_BATCH_MAX_FILES",
+    executionBudget.unitFastBatchMaxFiles ?? 0,
+  );
   const defaultChannelsBatchTargetMs = executionBudget.channelsBatchTargetMs;
   const channelsBatchTargetMs = parseEnvNumber(
     env,
@@ -512,6 +528,7 @@ const buildDefaultUnits = (context, request) => {
         files,
         unitFastBatchTargetMs,
         estimateUnitDurationMs,
+        { maxFilesPerBatch: unitFastBatchMaxFiles },
       );
       for (const [batchIndex, batch] of recycledBatches.entries()) {
         if (batch.length === 0) {

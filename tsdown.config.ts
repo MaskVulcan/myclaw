@@ -75,6 +75,10 @@ function nodeBuildConfig(config: UserConfig): UserConfig {
     ...config,
     env,
     fixedExtension: false,
+    // The gateway rebuilds dist/ in place. Stable chunk filenames keep
+    // already-running processes from crashing on deleted hash-named chunks
+    // before the service is restarted onto the new build.
+    hash: false,
     platform: "node",
     inputOptions: buildInputOptions,
   };
@@ -119,9 +123,11 @@ function buildCoreDistEntries(): Record<string, string> {
     // dist/ trees do not strand already-running gateways on stale hashed chunks.
     "agents/auth-profiles.runtime": "src/agents/auth-profiles.runtime.ts",
     "agents/pi-model-discovery-runtime": "src/agents/pi-model-discovery-runtime.ts",
+    "bundled-skill-fastpass.runtime":
+      "src/auto-reply/reply/bundled-skill-fastpass.runtime.ts",
     "commands/status.summary.runtime": "src/commands/status.summary.runtime.ts",
     "plugins/provider-runtime.runtime": "src/plugins/provider-runtime.runtime.ts",
-    "channels/plugins/bundled": "src/channels/plugins/bundled.ts",
+    "session-archive.runtime": "src/gateway/session-archive.runtime.ts",
     extensionAPI: "src/extensionAPI.ts",
     "infra/warning-filter": "src/infra/warning-filter.ts",
     "telegram/audit": "extensions/telegram/src/audit.ts",
