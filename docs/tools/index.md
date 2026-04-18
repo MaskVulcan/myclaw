@@ -98,12 +98,12 @@ config. Deny always wins over allow.
 `tools.profile` sets a base allowlist before `allow`/`deny` is applied.
 Per-agent override: `agents.list[].tools.profile`.
 
-| Profile     | What it includes                                     |
-| ----------- | ---------------------------------------------------- |
-| `full`      | All tools                                            |
-| `coding`    | File I/O, runtime, sessions, memory, image (default) |
-| `messaging` | Messaging, session list/history/send/status          |
-| `minimal`   | `session_status` only                                |
+| Profile     | What it includes                            |
+| ----------- | ------------------------------------------- |
+| `full`      | All tools (default)                         |
+| `coding`    | File I/O, runtime, sessions, memory, image  |
+| `messaging` | Messaging, session list/history/send/status |
+| `minimal`   | `session_status` only                       |
 
 ### Tool groups
 

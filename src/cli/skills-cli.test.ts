@@ -4,66 +4,10 @@ import { createEmptyInstallChecks } from "./requirements-test-fixtures.js";
 import { formatSkillInfo, formatSkillsCheck, formatSkillsList } from "./skills-cli.format.js";
 
 // Unit tests: don't pay the runtime cost of loading/parsing the real skills loader.
-vi.mock("@mariozechner/pi-coding-agent", () => {
-  class AuthStorage {
-    static inMemory() {
-      return new AuthStorage();
-    }
-
-    static fromStorage() {
-      return new AuthStorage();
-    }
-
-    static create() {
-      return new AuthStorage();
-    }
-
-    setRuntimeApiKey() {}
-  }
-
-  class ModelRegistry {
-    constructor(_authStorage?: unknown, _modelsJsonPath?: string) {}
-
-    getAll() {
-      return [];
-    }
-
-    getAvailable() {
-      return [];
-    }
-
-    find() {
-      return undefined;
-    }
-  }
-
-  class InMemoryAuthStorageBackend {
-    #snapshot = "{}";
-
-    withLock<T>(
-      update: (current: string) => {
-        result: T;
-        next?: string;
-      },
-    ): T {
-      const { result, next } = update(this.#snapshot);
-      if (typeof next === "string") {
-        this.#snapshot = next;
-      }
-      return result;
-    }
-  }
-
-  return {
-    AuthStorage,
-    ModelRegistry,
-    InMemoryAuthStorageBackend,
-    estimateTokens: () => 0,
-    generateSummary: async () => "",
-    loadSkillsFromDir: () => ({ skills: [] }),
-    formatSkillsForPrompt: () => "",
-  };
-});
+vi.mock("@mariozechner/pi-coding-agent", () => ({
+  loadSkillsFromDir: () => ({ skills: [] }),
+  formatSkillsForPrompt: () => "",
+}));
 
 function createMockSkill(overrides: Partial<SkillStatusEntry> = {}): SkillStatusEntry {
   return {

@@ -99,25 +99,7 @@ vi.mock("../infra/heartbeat-wake.js", async (importOriginal) => {
 
 vi.mock("../logging/subsystem.js", () => ({
   createSubsystemLogger: vi.fn(() => ({
-    isEnabled: () => true,
-    trace: vi.fn(),
-    debug: vi.fn(),
-    info: vi.fn(),
     warn: mocks.logWarn,
-    error: vi.fn(),
-    fatal: vi.fn(),
-    raw: vi.fn(),
-    child: vi.fn(() => ({
-      isEnabled: () => true,
-      trace: vi.fn(),
-      debug: vi.fn(),
-      info: vi.fn(),
-      warn: mocks.logWarn,
-      error: vi.fn(),
-      fatal: vi.fn(),
-      raw: vi.fn(),
-      child: vi.fn(),
-    })),
   })),
 }));
 

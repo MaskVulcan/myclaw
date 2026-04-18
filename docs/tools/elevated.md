@@ -85,7 +85,7 @@ idle time.
 
 1. **Inline directive** on the message (applies only to that message)
 2. **Session override** (set by sending a directive-only message)
-3. **Global default** (`agents.defaults.elevatedDefault` in config; defaults to `off` when unset)
+3. **Global default** (`agents.defaults.elevatedDefault` in config)
 
 ## Availability and allowlists
 

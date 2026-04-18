@@ -88,25 +88,9 @@ vi.mock("../../logging/console.js", () => ({
 
 vi.mock("../../logging/subsystem.js", () => ({
   createSubsystemLogger: () => ({
-    isEnabled: () => true,
-    trace: () => undefined,
-    debug: () => undefined,
     info: () => undefined,
     warn: () => undefined,
     error: () => undefined,
-    fatal: () => undefined,
-    raw: () => undefined,
-    child: () => ({
-      isEnabled: () => true,
-      trace: () => undefined,
-      debug: () => undefined,
-      info: () => undefined,
-      warn: () => undefined,
-      error: () => undefined,
-      fatal: () => undefined,
-      raw: () => undefined,
-      child: () => undefined,
-    }),
   }),
 }));
 

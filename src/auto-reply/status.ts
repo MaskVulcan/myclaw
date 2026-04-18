@@ -626,7 +626,7 @@ export function buildStatusMessage(args: StatusArgs): string {
     args.resolvedElevated ??
     args.sessionEntry?.elevatedLevel ??
     args.agent?.elevatedDefault ??
-    "off";
+    "on";
 
   const runtime = { label: resolveRuntimeLabel(args) };
 

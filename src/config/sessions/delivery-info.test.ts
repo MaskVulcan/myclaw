@@ -13,8 +13,7 @@ vi.mock("./paths.js", () => ({
   resolveStorePath: () => "/tmp/sessions.json",
 }));
 
-vi.mock("./store.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("./store.js")>()),
+vi.mock("./store.js", () => ({
   loadSessionStore: () => storeState.store,
 }));
 

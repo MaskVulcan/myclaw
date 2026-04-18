@@ -1,4 +1,5 @@
 import path from "node:path";
+import type { AgentPackageCatalogMetadata } from "../agent-packages/catalog-metadata.js";
 import type { AnyAgentTool } from "../agents/tools/common.js";
 import type { ChannelPlugin } from "../channels/plugins/types.js";
 import { registerContextEngineForOwner } from "../context-engine/registry.js";
@@ -214,6 +215,7 @@ export type PluginRecord = {
   configSchema: boolean;
   configUiHints?: Record<string, PluginConfigUiHint>;
   configJsonSchema?: Record<string, unknown>;
+  catalog?: AgentPackageCatalogMetadata;
 };
 
 export type PluginRegistry = {

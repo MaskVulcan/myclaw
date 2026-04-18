@@ -315,8 +315,9 @@ export const handleUsageCommand: CommandHandler = async (params, allowTextComman
     };
   }
 
-  const targetSessionEntry = params.sessionStore?.[params.sessionKey] ?? params.sessionEntry;
-  const currentRaw = targetSessionEntry?.responseUsage;
+  const currentRaw =
+    params.sessionEntry?.responseUsage ??
+    (params.sessionKey ? params.sessionStore?.[params.sessionKey]?.responseUsage : undefined);
   const current = resolveResponseUsageMode(currentRaw);
   const next = requested ?? (current === "off" ? "tokens" : current === "tokens" ? "full" : "off");
 
@@ -355,13 +356,12 @@ export const handleFastCommand: CommandHandler = async (params, allowTextCommand
   const rawArgs = normalized === "/fast" ? "" : normalized.slice("/fast".length).trim();
   const rawMode = rawArgs.toLowerCase();
   if (!rawMode || rawMode === "status") {
-    const targetSessionEntry = params.sessionStore?.[params.sessionKey] ?? params.sessionEntry;
     const state = resolveFastModeState({
       cfg: params.cfg,
       provider: params.provider,
       model: params.model,
       agentId: params.agentId,
-      sessionEntry: targetSessionEntry,
+      sessionEntry: params.sessionEntry,
     });
     const suffix =
       state.source === "agent"

@@ -1,35 +1,31 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("../plugins/provider-runtime.js", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../plugins/provider-runtime.js")>();
-  return {
-    ...actual,
-    resolveProviderCapabilitiesWithPlugin: vi.fn(({ provider }: { provider?: string }) => {
-      switch (provider) {
-        case "kimi":
-        case "kimi-code":
-          return {
-            providerFamily: "anthropic",
-            preserveAnthropicThinkingSignatures: false,
-          };
-        case "openrouter":
-          return {
-            openAiCompatTurnValidation: false,
-            geminiThoughtSignatureSanitization: true,
-            geminiThoughtSignatureModelHints: ["gemini"],
-          };
-        case "kilocode":
-          return {
-            geminiThoughtSignatureSanitization: true,
-            geminiThoughtSignatureModelHints: ["gemini"],
-          };
-        default:
-          return undefined;
-      }
-    }),
-    resetProviderRuntimeHookCacheForTest: vi.fn(),
-  };
-});
+vi.mock("../plugins/provider-runtime.js", () => ({
+  resolveProviderCapabilitiesWithPlugin: vi.fn(({ provider }: { provider?: string }) => {
+    switch (provider) {
+      case "kimi":
+      case "kimi-code":
+        return {
+          providerFamily: "anthropic",
+          preserveAnthropicThinkingSignatures: false,
+        };
+      case "openrouter":
+        return {
+          openAiCompatTurnValidation: false,
+          geminiThoughtSignatureSanitization: true,
+          geminiThoughtSignatureModelHints: ["gemini"],
+        };
+      case "kilocode":
+        return {
+          geminiThoughtSignatureSanitization: true,
+          geminiThoughtSignatureModelHints: ["gemini"],
+        };
+      default:
+        return undefined;
+    }
+  }),
+  resetProviderRuntimeHookCacheForTest: vi.fn(),
+}));
 
 let resolveTranscriptPolicy: typeof import("./transcript-policy.js").resolveTranscriptPolicy;
 

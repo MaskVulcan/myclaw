@@ -16,9 +16,7 @@ import {
 import { resolveDdgRegion, resolveDdgSafeSearch, type DdgSafeSearch } from "./config.js";
 
 const DDG_HTML_ENDPOINT = "https://html.duckduckgo.com/html";
-const BING_RSS_ENDPOINT = "https://www.bing.com/search";
 const DEFAULT_TIMEOUT_SECONDS = 20;
-const DDG_PROBE_TIMEOUT_SECONDS = 4;
 const DDG_SAFE_SEARCH_PARAM: Record<DdgSafeSearch, string> = {
   strict: "1",
   moderate: "-1",
@@ -35,8 +33,6 @@ type DuckDuckGoResult = {
   url: string;
   snippet: string;
 };
-
-type SearchBackend = "duckduckgo" | "bing-rss";
 
 function decodeHtmlEntities(text: string): string {
   return text
@@ -116,141 +112,6 @@ function parseDuckDuckGoHtml(html: string): DuckDuckGoResult[] {
   return results;
 }
 
-function readXmlTag(itemXml: string, tagName: string): string {
-  const match = new RegExp(`<${tagName}>([\\s\\S]*?)</${tagName}>`, "i").exec(itemXml);
-  const raw = match?.[1]?.trim() ?? "";
-  if (raw.startsWith("<![CDATA[") && raw.endsWith("]]>")) {
-    return raw.slice("<![CDATA[".length, -"]]>".length).trim();
-  }
-  return raw;
-}
-
-function parseBingRss(xml: string): DuckDuckGoResult[] {
-  const results: DuckDuckGoResult[] = [];
-  const itemRegex = /<item>([\s\S]*?)<\/item>/gi;
-
-  for (const match of xml.matchAll(itemRegex)) {
-    const itemXml = match[1] ?? "";
-    const title = decodeHtmlEntities(stripHtml(readXmlTag(itemXml, "title")));
-    const url = decodeHtmlEntities(stripHtml(readXmlTag(itemXml, "link")));
-    const snippet = decodeHtmlEntities(stripHtml(readXmlTag(itemXml, "description")));
-    if (title && url) {
-      results.push({ title, url, snippet });
-    }
-  }
-
-  return results;
-}
-
-function resolveBingRegionParams(region?: string): { cc?: string; setlang?: string } {
-  if (!region) {
-    return {};
-  }
-  const [country, language] = region
-    .trim()
-    .split("-")
-    .map((part) => part.trim())
-    .filter(Boolean);
-  if (!country || !language) {
-    return {};
-  }
-  const cc = country.length === 2 ? country.toUpperCase() : undefined;
-  const normalizedLanguage = language.toLowerCase();
-  return {
-    cc,
-    setlang: cc ? `${normalizedLanguage}-${cc}` : undefined,
-  };
-}
-
-async function runDuckDuckGoHtmlSearch(params: {
-  query: string;
-  count: number;
-  region?: string;
-  safeSearch: DdgSafeSearch;
-  timeoutSeconds: number;
-}): Promise<DuckDuckGoResult[]> {
-  const url = new URL(DDG_HTML_ENDPOINT);
-  url.searchParams.set("q", params.query);
-  if (params.region) {
-    url.searchParams.set("kl", params.region);
-  }
-  url.searchParams.set("kp", DDG_SAFE_SEARCH_PARAM[params.safeSearch]);
-
-  return await withTrustedWebSearchEndpoint(
-    {
-      url: url.toString(),
-      timeoutSeconds: params.timeoutSeconds,
-      init: {
-        method: "GET",
-        headers: {
-          "User-Agent":
-            "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36",
-        },
-      },
-    },
-    async (response) => {
-      if (!response.ok) {
-        const detail = (await readResponseText(response, { maxBytes: 64_000 })).text;
-        throw new Error(
-          `DuckDuckGo search error (${response.status}): ${detail || response.statusText}`,
-        );
-      }
-
-      const html = await response.text();
-      if (isBotChallenge(html)) {
-        throw new Error("DuckDuckGo returned a bot-detection challenge.");
-      }
-      return parseDuckDuckGoHtml(html).slice(0, params.count);
-    },
-  );
-}
-
-async function runBingRssSearch(params: {
-  query: string;
-  count: number;
-  region?: string;
-  safeSearch: DdgSafeSearch;
-  timeoutSeconds: number;
-}): Promise<DuckDuckGoResult[]> {
-  const url = new URL(BING_RSS_ENDPOINT);
-  url.searchParams.set("q", params.query);
-  url.searchParams.set("format", "rss");
-  url.searchParams.set("adlt", params.safeSearch);
-  const regionParams = resolveBingRegionParams(params.region);
-  if (regionParams.cc) {
-    url.searchParams.set("cc", regionParams.cc);
-  }
-  if (regionParams.setlang) {
-    url.searchParams.set("setlang", regionParams.setlang);
-  }
-
-  return await withTrustedWebSearchEndpoint(
-    {
-      url: url.toString(),
-      timeoutSeconds: params.timeoutSeconds,
-      init: {
-        method: "GET",
-        headers: {
-          Accept: "application/rss+xml, application/xml, text/xml;q=0.9, */*;q=0.8",
-          "User-Agent":
-            "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36",
-        },
-      },
-    },
-    async (response) => {
-      if (!response.ok) {
-        const detail = (await readResponseText(response, { maxBytes: 64_000 })).text;
-        throw new Error(
-          `Bing RSS search error (${response.status}): ${detail || response.statusText}`,
-        );
-      }
-
-      const body = await readResponseText(response, { maxBytes: 512_000 });
-      return parseBingRss(body.text).slice(0, params.count);
-    },
-  );
-}
-
 export async function runDuckDuckGoSearch(params: {
   config?: OpenClawConfig;
   query: string;
@@ -284,33 +145,45 @@ export async function runDuckDuckGoSearch(params: {
     return { ...cached.value, cached: true };
   }
 
-  const startedAt = Date.now();
-  let backend: SearchBackend = "duckduckgo";
-  let results: DuckDuckGoResult[];
-
-  try {
-    results = await runDuckDuckGoHtmlSearch({
-      query: params.query,
-      count,
-      region,
-      safeSearch,
-      timeoutSeconds: Math.min(timeoutSeconds, DDG_PROBE_TIMEOUT_SECONDS),
-    });
-  } catch {
-    backend = "bing-rss";
-    results = await runBingRssSearch({
-      query: params.query,
-      count,
-      region,
-      safeSearch,
-      timeoutSeconds,
-    });
+  const url = new URL(DDG_HTML_ENDPOINT);
+  url.searchParams.set("q", params.query);
+  if (region) {
+    url.searchParams.set("kl", region);
   }
+  url.searchParams.set("kp", DDG_SAFE_SEARCH_PARAM[safeSearch]);
+
+  const startedAt = Date.now();
+  const results = await withTrustedWebSearchEndpoint(
+    {
+      url: url.toString(),
+      timeoutSeconds,
+      init: {
+        method: "GET",
+        headers: {
+          "User-Agent":
+            "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36",
+        },
+      },
+    },
+    async (response) => {
+      if (!response.ok) {
+        const detail = (await readResponseText(response, { maxBytes: 64_000 })).text;
+        throw new Error(
+          `DuckDuckGo search error (${response.status}): ${detail || response.statusText}`,
+        );
+      }
+
+      const html = await response.text();
+      if (isBotChallenge(html)) {
+        throw new Error("DuckDuckGo returned a bot-detection challenge.");
+      }
+      return parseDuckDuckGoHtml(html).slice(0, count);
+    },
+  );
 
   const payload = {
     query: params.query,
     provider: "duckduckgo",
-    backend,
     count: results.length,
     tookMs: Date.now() - startedAt,
     externalContent: {
@@ -335,8 +208,5 @@ export const __testing = {
   decodeDuckDuckGoUrl,
   decodeHtmlEntities,
   isBotChallenge,
-  parseBingRss,
   parseDuckDuckGoHtml,
-  readXmlTag,
-  resolveBingRegionParams,
 };

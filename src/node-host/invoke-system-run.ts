@@ -20,10 +20,6 @@ import {
 } from "../infra/exec-inline-eval.js";
 import { resolveExecSafeBinRuntimePolicy } from "../infra/exec-safe-bin-runtime-policy.js";
 import {
-  extractEnvAssignmentKeysFromDispatchWrappers,
-  isShellWrapperInvocation,
-} from "../infra/exec-wrapper-resolution.js";
-import {
   inspectHostExecEnvOverrides,
   sanitizeSystemRunEnvOverrides,
 } from "../infra/host-env-security.js";
@@ -79,7 +75,6 @@ type ResolvedExecApprovals = ReturnType<typeof resolveExecApprovals>;
 type SystemRunParsePhase = {
   argv: string[];
   shellPayload: string | null;
-  shellWrapperInvocation: boolean;
   commandText: string;
   commandPreview: string | null;
   approvalPlan: import("../infra/exec-approvals.js").SystemRunApprovalPlan | null;
@@ -242,7 +237,6 @@ async function parseSystemRunPhase(
   }
 
   const shellPayload = command.shellPayload;
-  const shellWrapperInvocation = isShellWrapperInvocation(command.argv);
   const commandText = command.commandText;
   const approvalPlan =
     opts.params.systemRunPlan === undefined
@@ -259,27 +253,6 @@ async function parseSystemRunPhase(
   const sessionKey = opts.params.sessionKey?.trim() || "node";
   const runId = opts.params.runId?.trim() || crypto.randomUUID();
   const suppressNotifyOnExit = opts.params.suppressNotifyOnExit === true;
-  const envAssignmentKeys = extractEnvAssignmentKeysFromDispatchWrappers(command.argv);
-  const envAssignmentOverrides =
-    envAssignmentKeys.length > 0
-      ? Object.fromEntries(envAssignmentKeys.map((key) => [key, "1"]))
-      : undefined;
-  const envAssignmentDiagnostics = inspectHostExecEnvOverrides({
-    overrides: envAssignmentOverrides,
-    blockPathOverrides: true,
-  });
-  if (envAssignmentDiagnostics.rejectedOverrideBlockedKeys.length > 0) {
-    await opts.sendInvokeResult({
-      ok: false,
-      error: {
-        code: "INVALID_REQUEST",
-        message:
-          "SYSTEM_RUN_DENIED: command env assignment rejected " +
-          `(blocked env assignment keys: ${envAssignmentDiagnostics.rejectedOverrideBlockedKeys.join(", ")})`,
-      },
-    });
-    return null;
-  }
   const envOverrideDiagnostics = inspectHostExecEnvOverrides({
     overrides: opts.params.env ?? undefined,
     blockPathOverrides: true,
@@ -310,12 +283,11 @@ async function parseSystemRunPhase(
   }
   const envOverrides = sanitizeSystemRunEnvOverrides({
     overrides: opts.params.env ?? undefined,
-    shellWrapper: shellWrapperInvocation,
+    shellWrapper: shellPayload !== null,
   });
   return {
     argv: command.argv,
     shellPayload,
-    shellWrapperInvocation,
     commandText,
     commandPreview: command.previewText,
     approvalPlan,
@@ -394,8 +366,6 @@ async function evaluateSystemRunPolicyPhase(
     approved: parsed.approved,
     isWindows,
     cmdInvocation,
-    // Keep allowlist/approval gating scoped to inline shell-wrapper transport.
-    // Parse-time env filtering uses broader shell-wrapper detection.
     shellWrapperInvocation: parsed.shellPayload !== null,
   });
   analysisOk = policy.analysisOk;

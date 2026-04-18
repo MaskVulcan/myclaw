@@ -45,9 +45,6 @@ const state = vi.hoisted(() => ({
 
 let modelFallbackModule: typeof import("../../agents/model-fallback.js");
 let onAgentEvent: typeof import("../../infra/agent-events.js").onAgentEvent;
-let memoryFlushPlanResolverPromise:
-  | Promise<NonNullable<ReturnType<typeof import("../../plugins/memory-state.js").getMemoryFlushPlanResolver>>>
-  | undefined;
 
 let runReplyAgentPromise:
   | Promise<(typeof import("./agent-runner.js"))["runReplyAgent"]>
@@ -58,39 +55,6 @@ async function getRunReplyAgent() {
     runReplyAgentPromise = import("./agent-runner.js").then((m) => m.runReplyAgent);
   }
   return await runReplyAgentPromise;
-}
-
-async function getBundledMemoryFlushPlanResolver() {
-  if (!memoryFlushPlanResolverPromise) {
-    memoryFlushPlanResolverPromise = import("../../generated/bundled-plugin-entries.generated.js").then(
-      async ({ loadGeneratedBundledPluginEntries }) => {
-        const entries = await loadGeneratedBundledPluginEntries();
-        const memoryCoreEntry = entries.find((entry) => entry.id === "memory-core");
-        if (!memoryCoreEntry) {
-          throw new Error("Missing bundled memory-core plugin entry");
-        }
-        let flushPlanResolver:
-          | NonNullable<
-              ReturnType<typeof import("../../plugins/memory-state.js").getMemoryFlushPlanResolver>
-            >
-          | null = null;
-        memoryCoreEntry.register({
-          registerMemoryPromptSection: () => undefined,
-          registerMemoryFlushPlan: (resolver) => {
-            flushPlanResolver = resolver;
-          },
-          registerMemoryRuntime: () => undefined,
-          registerTool: () => undefined,
-          registerCli: () => undefined,
-        } as never);
-        if (!flushPlanResolver) {
-          throw new Error("Bundled memory-core plugin did not register a flush plan resolver");
-        }
-        return flushPlanResolver;
-      },
-    );
-  }
-  return await memoryFlushPlanResolverPromise;
 }
 
 vi.mock("../../agents/model-fallback.js", () => ({
@@ -1726,7 +1690,8 @@ describe("runReplyAgent memory flush", () => {
       flushPlanResolver: memoryState.getMemoryFlushPlanResolver(),
       runtime: memoryState.getMemoryRuntime(),
     };
-    const buildMemoryFlushPlan = await getBundledMemoryFlushPlanResolver();
+    const { buildMemoryFlushPlan } =
+      await import("../../../extensions/memory-core/src/flush-plan.ts");
     memoryState.registerMemoryFlushPlanResolver((params) => buildMemoryFlushPlan(params));
     restoreMemoryPluginStateFn = () => {
       memoryState.restoreMemoryPluginState(previousState);

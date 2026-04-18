@@ -10,17 +10,31 @@ import { loadConfig } from "../config/config.js";
 import { defaultRuntime } from "../runtime.js";
 import { formatDocsLink } from "../terminal/links.js";
 import { theme } from "../terminal/theme.js";
-import { formatSkillInfo, formatSkillsCheck, formatSkillsList } from "./skills-cli.format.js";
+import {
+  formatSkillInfo,
+  formatSkillsCheck,
+  formatSkillsList,
+  formatSkillsValidate,
+} from "./skills-cli.format.js";
 
 export type {
   SkillInfoOptions,
   SkillsCheckOptions,
   SkillsListOptions,
+  SkillsValidateOptions,
 } from "./skills-cli.format.js";
-export { formatSkillInfo, formatSkillsCheck, formatSkillsList } from "./skills-cli.format.js";
+export {
+  formatSkillInfo,
+  formatSkillsCheck,
+  formatSkillsList,
+  formatSkillsValidate,
+} from "./skills-cli.format.js";
 
 type SkillStatusReport = Awaited<
   ReturnType<(typeof import("../agents/skills-status.js"))["buildWorkspaceSkillStatus"]>
+>;
+type SkillValidationReport = Awaited<
+  ReturnType<(typeof import("../agents/skills-validation.js"))["buildSkillCatalogValidationReport"]>
 >;
 
 async function loadSkillsStatusReport(): Promise<SkillStatusReport> {
@@ -28,6 +42,13 @@ async function loadSkillsStatusReport(): Promise<SkillStatusReport> {
   const workspaceDir = resolveAgentWorkspaceDir(config, resolveDefaultAgentId(config));
   const { buildWorkspaceSkillStatus } = await import("../agents/skills-status.js");
   return buildWorkspaceSkillStatus(workspaceDir, { config });
+}
+
+async function loadSkillsValidationReport(): Promise<SkillValidationReport> {
+  const config = loadConfig();
+  const workspaceDir = resolveAgentWorkspaceDir(config, resolveDefaultAgentId(config));
+  const { buildSkillCatalogValidationReport } = await import("../agents/skills-validation.js");
+  return buildSkillCatalogValidationReport(workspaceDir, { config });
 }
 
 async function runSkillsAction(render: (report: SkillStatusReport) => string): Promise<void> {
@@ -193,6 +214,32 @@ export function registerSkillsCli(program: Command) {
     .option("--json", "Output as JSON", false)
     .action(async (opts) => {
       await runSkillsAction((report) => formatSkillsCheck(report, opts));
+    });
+
+  skills
+    .command("validate")
+    .description("Validate skill catalog/discovery metadata")
+    .argument("[name]", "Optional skill name")
+    .option("--json", "Output as JSON", false)
+    .action(async (name: string | undefined, opts: { json?: boolean }) => {
+      try {
+        const report = await loadSkillsValidationReport();
+        const selected = name
+          ? report.skills.filter((skill) => skill.name === name || skill.skillKey === name)
+          : report.skills;
+        if (name && selected.length === 0) {
+          defaultRuntime.error(`Skill not found: ${name}`);
+          defaultRuntime.exit(1);
+          return;
+        }
+        defaultRuntime.log(formatSkillsValidate(report, name, opts));
+        if (selected.some((skill) => skill.status === "fail")) {
+          defaultRuntime.exit(1);
+        }
+      } catch (err) {
+        defaultRuntime.error(String(err));
+        defaultRuntime.exit(1);
+      }
     });
 
   // Default action (no subcommand) - show list

@@ -44,7 +44,7 @@ vi.mock("./reply/agent-runner.runtime.js", () => ({
         return "⚠️ Context overflow — prompt too large for this model. Try a shorter message or a larger-context model.";
       }
       const trimmed = message.replace(/\.\s*$/, "");
-      return `⚠️ Agent failed before reply: ${trimmed}. Please try again in a moment.`;
+      return `⚠️ Agent failed before reply: ${trimmed}.\nLogs: openclaw logs --follow`;
     };
     const stripHeartbeat = (text?: string) => {
       const trimmed = text?.trim();
@@ -196,7 +196,8 @@ describe("trigger handling", () => {
   for (const testCase of [
     {
       error: "sandbox is not defined.",
-      expected: "⚠️ Agent failed before reply: sandbox is not defined. Please try again in a moment.",
+      expected:
+        "⚠️ Agent failed before reply: sandbox is not defined.\nLogs: openclaw logs --follow",
     },
     {
       error: "Context window exceeded",

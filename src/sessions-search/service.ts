@@ -27,10 +27,7 @@ const MAX_SESSION_HITS_PER_RESULT = 5;
 const MAX_SESSION_RAW_HITS = 80;
 const MAX_TRANSCRIPT_MESSAGE_HITS = 3;
 
-export type SessionSearchBackendId =
-  | "semantic-memory"
-  | "knowledge-review"
-  | "transcript-lexical";
+export type SessionSearchBackendId = "semantic-memory" | "knowledge-review" | "transcript-lexical";
 
 export type SessionSearchHit = {
   backend: SessionSearchBackendId;
@@ -131,7 +128,7 @@ function truncate(value: string, maxChars: number): string {
   if (normalized.length <= maxChars) {
     return normalized;
   }
-  return `${normalized.slice(0, Math.max(1, maxChars - 3)).trimEnd()}...`;
+  return `${normalized.slice(0, Math.max(1, maxChars - 1)).trimEnd()}…`;
 }
 
 function parseQuery(rawQuery: string): SearchQuery {
@@ -535,7 +532,9 @@ function collectTranscriptLexicalHits(params: {
         });
       }
 
-      for (const hit of messageHits.toSorted((a, b) => b.score - a.score).slice(0, MAX_TRANSCRIPT_MESSAGE_HITS)) {
+      for (const hit of messageHits
+        .toSorted((a, b) => b.score - a.score)
+        .slice(0, MAX_TRANSCRIPT_MESSAGE_HITS)) {
         candidates.push({ meta, hit });
       }
     }

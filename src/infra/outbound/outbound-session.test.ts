@@ -179,22 +179,6 @@ describe("resolveOutboundSessionRoute", () => {
       },
     },
     {
-      name: "identity-links collapse per-account-channel-peer across channels",
-      cfg: {
-        session: {
-          dmScope: "per-account-channel-peer",
-          identityLinks: {
-            lijunjie: ["wecom:lijunjie", "openclaw-weixin:o9cq80xlx0ztnjhprklxlezdbudi@im.wechat"],
-          },
-        },
-      } as OpenClawConfig,
-      channel: "wecom",
-      target: "user:LiJunJie",
-      expected: {
-        sessionKey: "agent:main:direct:lijunjie",
-      },
-    },
-    {
       name: "Nextcloud Talk room target",
       cfg: baseConfig,
       channel: "nextcloud-talk",

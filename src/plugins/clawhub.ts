@@ -7,12 +7,14 @@ import {
   fetchClawHubPackageVersion,
   parseClawHubPluginSpec,
   resolveLatestVersionFromPackage,
+  searchClawHubPackages,
   satisfiesGatewayMinimum,
   satisfiesPluginApiRange,
   type ClawHubPackageChannel,
   type ClawHubPackageCompatibility,
   type ClawHubPackageDetail,
   type ClawHubPackageFamily,
+  type ClawHubPackageSearchResult,
 } from "../infra/clawhub.js";
 import { resolveCompatibilityHostVersion } from "../version.js";
 import { installPluginFromArchive, type InstallPluginResult } from "./install.js";
@@ -57,6 +59,54 @@ type ClawHubInstallFailure = {
 
 export function formatClawHubSpecifier(params: { name: string; version?: string }): string {
   return `clawhub:${params.name}${params.version ? `@${params.version}` : ""}`;
+}
+
+export async function searchPluginsFromClawHub(params: {
+  query?: string;
+  family?: Exclude<ClawHubPackageFamily, "skill"> | "all";
+  limit?: number;
+  baseUrl?: string;
+  token?: string;
+}): Promise<ClawHubPackageSearchResult[]> {
+  const query = params.query?.trim() || "*";
+  const family = params.family;
+  if (family && family !== "all") {
+    return await searchClawHubPackages({
+      query,
+      family,
+      limit: params.limit,
+      baseUrl: params.baseUrl,
+      token: params.token,
+    });
+  }
+
+  const results = await Promise.all([
+    searchClawHubPackages({
+      query,
+      family: "code-plugin",
+      limit: params.limit,
+      baseUrl: params.baseUrl,
+      token: params.token,
+    }),
+    searchClawHubPackages({
+      query,
+      family: "bundle-plugin",
+      limit: params.limit,
+      baseUrl: params.baseUrl,
+      token: params.token,
+    }),
+  ]);
+  const deduped = new Map<string, ClawHubPackageSearchResult>();
+  for (const entry of results.flat()) {
+    const existing = deduped.get(entry.package.name);
+    if (!existing || entry.score > existing.score) {
+      deduped.set(entry.package.name, entry);
+    }
+  }
+  const merged = [...deduped.values()].toSorted((left, right) => {
+    return right.score - left.score || right.package.updatedAt - left.package.updatedAt;
+  });
+  return params.limit ? merged.slice(0, params.limit) : merged;
 }
 
 function buildClawHubInstallFailure(

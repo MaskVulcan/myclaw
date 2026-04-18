@@ -70,7 +70,6 @@ export const mockedRunEmbeddedAttempt =
   vi.fn<(params: unknown) => Promise<EmbeddedRunAttemptResult>>();
 export const mockedRunContextEngineMaintenance = vi.fn(async () => undefined);
 export const mockedSessionLikelyHasOversizedToolResults = vi.fn(() => false);
-export const mockedBuildEmbeddedRunPayloads = vi.fn(() => [] as Array<Record<string, unknown>>);
 export const mockedTruncateOversizedToolResultsInSession = vi.fn<
   () => Promise<MockTruncateOversizedToolResultsResult>
 >(async () => ({
@@ -219,8 +218,6 @@ export function resetRunOverflowCompactionHarnessMocks(): void {
   mockedRunContextEngineMaintenance.mockResolvedValue(undefined);
   mockedSessionLikelyHasOversizedToolResults.mockReset();
   mockedSessionLikelyHasOversizedToolResults.mockReturnValue(false);
-  mockedBuildEmbeddedRunPayloads.mockReset();
-  mockedBuildEmbeddedRunPayloads.mockReturnValue([]);
   mockedTruncateOversizedToolResultsInSession.mockReset();
   mockedTruncateOversizedToolResultsInSession.mockResolvedValue({
     truncated: false,
@@ -376,27 +373,23 @@ export async function loadRunOverflowCompactionHarness(): Promise<{
     redactRunIdentifier: vi.fn((value?: string) => value ?? ""),
   }));
 
-  vi.doMock("../pi-embedded-helpers.js", async (importOriginal) => {
-    const actual = await importOriginal<typeof import("../pi-embedded-helpers.js")>();
-    return {
-      ...actual,
-      formatBillingErrorMessage: mockedFormatBillingErrorMessage,
-      classifyFailoverReason: mockedClassifyFailoverReason,
-      extractObservedOverflowTokenCount: mockedExtractObservedOverflowTokenCount,
-      formatAssistantErrorText: mockedFormatAssistantErrorText,
-      isAuthAssistantError: mockedIsAuthAssistantError,
-      isBillingAssistantError: mockedIsBillingAssistantError,
-      isCompactionFailureError: mockedIsCompactionFailureError,
-      isLikelyContextOverflowError: mockedIsLikelyContextOverflowError,
-      isFailoverAssistantError: mockedIsFailoverAssistantError,
-      isFailoverErrorMessage: mockedIsFailoverErrorMessage,
-      parseImageSizeError: mockedParseImageSizeError,
-      parseImageDimensionError: mockedParseImageDimensionError,
-      isRateLimitAssistantError: mockedIsRateLimitAssistantError,
-      isTimeoutErrorMessage: mockedIsTimeoutErrorMessage,
-      pickFallbackThinkingLevel: mockedPickFallbackThinkingLevel,
-    };
-  });
+  vi.doMock("../pi-embedded-helpers.js", () => ({
+    formatBillingErrorMessage: mockedFormatBillingErrorMessage,
+    classifyFailoverReason: mockedClassifyFailoverReason,
+    extractObservedOverflowTokenCount: mockedExtractObservedOverflowTokenCount,
+    formatAssistantErrorText: mockedFormatAssistantErrorText,
+    isAuthAssistantError: mockedIsAuthAssistantError,
+    isBillingAssistantError: mockedIsBillingAssistantError,
+    isCompactionFailureError: mockedIsCompactionFailureError,
+    isLikelyContextOverflowError: mockedIsLikelyContextOverflowError,
+    isFailoverAssistantError: mockedIsFailoverAssistantError,
+    isFailoverErrorMessage: mockedIsFailoverErrorMessage,
+    parseImageSizeError: mockedParseImageSizeError,
+    parseImageDimensionError: mockedParseImageDimensionError,
+    isRateLimitAssistantError: mockedIsRateLimitAssistantError,
+    isTimeoutErrorMessage: mockedIsTimeoutErrorMessage,
+    pickFallbackThinkingLevel: mockedPickFallbackThinkingLevel,
+  }));
 
   vi.doMock("./run/attempt.js", () => ({
     runEmbeddedAttempt: mockedRunEmbeddedAttempt,
@@ -429,13 +422,9 @@ export async function loadRunOverflowCompactionHarness(): Promise<{
     resolveAuthProfileOrder: mockedResolveAuthProfileOrder,
   }));
 
-  vi.doMock("../models-config.js", async (importOriginal) => {
-    const actual = await importOriginal<typeof import("../models-config.js")>();
-    return {
-      ...actual,
-      ensureOpenClawModelsJson: vi.fn(async () => {}),
-    };
-  });
+  vi.doMock("../models-config.js", () => ({
+    ensureOpenClawModelsJson: vi.fn(async () => {}),
+  }));
 
   vi.doMock("../context-window-guard.js", () => ({
     CONTEXT_WINDOW_HARD_MIN_TOKENS: 1000,
@@ -483,7 +472,7 @@ export async function loadRunOverflowCompactionHarness(): Promise<{
   }));
 
   vi.doMock("./run/payloads.js", () => ({
-    buildEmbeddedRunPayloads: mockedBuildEmbeddedRunPayloads,
+    buildEmbeddedRunPayloads: vi.fn(() => []),
   }));
 
   vi.doMock("./tool-result-truncation.js", () => ({

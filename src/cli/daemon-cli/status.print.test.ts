@@ -42,8 +42,7 @@ vi.mock("../../infra/wsl.js", () => ({
   isWSLEnv: () => false,
 }));
 
-vi.mock("../../logging.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../logging.js")>()),
+vi.mock("../../logging.js", () => ({
   getResolvedLoggerSettings: () => ({ file: "/tmp/openclaw.log" }),
 }));
 

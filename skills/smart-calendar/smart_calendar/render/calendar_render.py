@@ -4,8 +4,6 @@ from __future__ import annotations
 
 from datetime import date, datetime, timedelta
 from pathlib import Path
-import re
-import tempfile
 
 from jinja2 import Environment, FileSystemLoader
 
@@ -27,16 +25,6 @@ _SIZE_MAP = {
     "day": {"width": 980, "height": 920},
 }
 
-_EMOJI_RE = re.compile(r"[\U0001F300-\U0001FAFF\u2600-\u27BF\uFE0F\u200D]+")
-
-
-def _sanitize_render_text(value: str | None, fallback: str = "") -> str:
-    if not value:
-        return fallback
-    cleaned = _EMOJI_RE.sub("", value)
-    cleaned = re.sub(r"\s+", " ", cleaned).strip()
-    return cleaned or fallback
-
 
 class CalendarRender:
     """TOAST UI Calendar → PNG 渲染器"""
@@ -44,7 +32,6 @@ class CalendarRender:
     def __init__(self, config: Config | None = None):
         self.config = config or Config()
         template_dir = Path(__file__).parent / "templates"
-        self.asset_dir = Path(__file__).parent / "assets"
         self.env = Environment(loader=FileSystemLoader(str(template_dir)))
 
     @staticmethod
@@ -162,9 +149,6 @@ class CalendarRender:
 
         return result
 
-    def _resolve_asset_url(self, filename: str) -> str:
-        return (self.asset_dir / filename).resolve().as_uri()
-
     def _compute_week_month_layout(self, events: list[Event]) -> tuple[int, int, int]:
         work_start, work_end = self.config.work_hours
         hour_start = work_start
@@ -187,16 +171,6 @@ class CalendarRender:
         for e in sorted(events, key=lambda item: (item.date, item.start_hour, item.start_minute)):
             icon = self.config.get_category_icon(e.category)
             colors = self._build_color_tokens(self.config.get_category_color(e.category))
-            safe_title = _sanitize_render_text(e.title, fallback="未命名事项")
-            safe_location = _sanitize_render_text(e.location)
-            safe_participants = [
-                participant
-                for participant in (
-                    _sanitize_render_text(participant) for participant in e.participants
-                )
-                if participant
-            ]
-            safe_notes = _sanitize_render_text(e.notes)
 
             # 解析 start/end ISO 时间
             time_parts = e.time.split("-")
@@ -218,13 +192,13 @@ class CalendarRender:
                 {
                     "id": e.id,
                     "category": e.category,
-                    "icon": _sanitize_render_text(icon),
-                    "title": safe_title,
+                    "icon": icon,
+                    "title": e.title,
                     "start_iso": start_dt.isoformat(),
                     "end_iso": end_dt.isoformat(),
-                    "location": safe_location,
-                    "participants": safe_participants,
-                    "notes": safe_notes,
+                    "location": e.location,
+                    "participants": e.participants,
+                    "notes": e.notes,
                     "time_label": e.time,
                     "date_label": f"{e.date.month}月{e.date.day}日",
                     **colors,
@@ -247,14 +221,12 @@ class CalendarRender:
         event_data = self._build_event_data(events)
         categories = self._build_category_styles(events)
         resolved_date_range = date_range or focus_date.isoformat()
-        safe_title = _sanitize_render_text(title, fallback="Smart Calendar")
-        safe_date_range = _sanitize_render_text(resolved_date_range, fallback=resolved_date_range)
 
         if view == "day":
             template = self.env.get_template("day_agenda.html")
             return template.render(
-                title=safe_title,
-                date_range=safe_date_range,
+                title=title,
+                date_range=resolved_date_range,
                 focus_date=focus_date.isoformat(),
                 events=event_data,
                 categories=categories,
@@ -266,8 +238,8 @@ class CalendarRender:
 
         template = self.env.get_template("toast_ui.html")
         return template.render(
-            title=safe_title,
-            date_range=safe_date_range,
+            title=title,
+            date_range=resolved_date_range,
             view=tui_view,
             focus_date=focus_date.isoformat(),
             events=event_data,
@@ -275,8 +247,6 @@ class CalendarRender:
             height=cal_height,
             hour_start=hour_start,
             hour_end=hour_end,
-            toast_ui_css_url=self._resolve_asset_url("toastui-calendar.min.css"),
-            toast_ui_js_url=self._resolve_asset_url("toastui-calendar.min.js"),
         )
 
     def render_png(
@@ -296,48 +266,30 @@ class CalendarRender:
 
         html = self.render_html(events, view, focus_date, title, date_range)
         size = _SIZE_MAP.get(view, _SIZE_MAP["week"])
-        temp_html_path: Path | None = None
 
-        try:
-            with tempfile.NamedTemporaryFile(
-                mode="w",
-                suffix=".html",
-                encoding="utf-8",
-                delete=False,
-            ) as temp_html:
-                temp_html.write(html)
-                temp_html_path = Path(temp_html.name)
-
-            with sync_playwright() as p:
-                browser = p.chromium.launch()
-                page = browser.new_page(
-                    viewport={"width": size["width"], "height": size["height"]},
-                    device_scale_factor=2,
-                )
-                # 周/月视图依赖本地 file:// 资源；先写成临时 HTML，再用 file:// 打开。
-                page.goto(temp_html_path.resolve().as_uri(), wait_until="domcontentloaded")
-                try:
-                    page.wait_for_selector("#capture-root", state="visible", timeout=10000)
-                    if view != "day":
-                        page.wait_for_selector(
-                            ".toastui-calendar-layout",
-                            state="attached",
-                            timeout=10000,
-                        )
-                    page.wait_for_function(
-                        "window.__smartCalendarRenderReady === true",
+        with sync_playwright() as p:
+            browser = p.chromium.launch()
+            page = browser.new_page(
+                viewport={"width": size["width"], "height": size["height"]},
+                device_scale_factor=2,
+            )
+            page.set_content(html, wait_until="load")
+            try:
+                page.wait_for_selector("#capture-root", state="visible", timeout=10000)
+                if view != "day":
+                    page.wait_for_selector(
+                        ".toastui-calendar-layout",
+                        state="attached",
                         timeout=10000,
                     )
-                    page.wait_for_timeout(350)
-                except Exception:
-                    page.wait_for_timeout(1500)
-                page.locator("#capture-root").screenshot(path=str(output_path))
-                browser.close()
-        finally:
-            if temp_html_path is not None:
-                try:
-                    temp_html_path.unlink()
-                except FileNotFoundError:
-                    pass
+                page.wait_for_function(
+                    "window.__smartCalendarRenderReady === true",
+                    timeout=10000,
+                )
+                page.wait_for_timeout(350)
+            except Exception:
+                page.wait_for_timeout(1500)
+            page.locator("#capture-root").screenshot(path=str(output_path))
+            browser.close()
 
         return output_path

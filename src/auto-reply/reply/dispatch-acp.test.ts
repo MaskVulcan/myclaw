@@ -108,7 +108,6 @@ async function runDispatch(params: {
   originatingChannel?: string;
   originatingTo?: string;
   onReplyStart?: () => void;
-  suppressUserDelivery?: boolean;
   ctxOverrides?: Record<string, unknown>;
   sessionKeyOverride?: string;
 }) {
@@ -125,7 +124,6 @@ async function runDispatch(params: {
     dispatcher: params.dispatcher ?? createDispatcher().dispatcher,
     sessionKey: targetSessionKey,
     inboundAudio: false,
-    suppressUserDelivery: params.suppressUserDelivery,
     shouldRouteToOriginating: params.shouldRouteToOriginating ?? false,
     ...(params.shouldRouteToOriginating
       ? {
@@ -409,29 +407,6 @@ describe("tryDispatchAcpReply", () => {
     expect(onReplyStart).not.toHaveBeenCalled();
   });
 
-  it("continues ACP turns when user delivery is suppressed", async () => {
-    setReadyAcpResolution();
-    mockVisibleTextTurn("suppressed");
-    const onReplyStart = vi.fn();
-    const { dispatcher } = createDispatcher();
-
-    const result = await runDispatch({
-      bodyForAgent: "suppressed turn",
-      dispatcher,
-      onReplyStart,
-      suppressUserDelivery: true,
-    });
-
-    expect(managerMocks.runTurn).toHaveBeenCalledTimes(1);
-    expect(onReplyStart).not.toHaveBeenCalled();
-    expect(dispatcher.sendBlockReply).not.toHaveBeenCalled();
-    expect(dispatcher.sendFinalReply).not.toHaveBeenCalled();
-    expect(result).toEqual({
-      queuedFinal: false,
-      counts: { tool: 0, block: 0, final: 0 },
-    });
-  });
-
   it("forwards normalized image attachments into ACP turns", async () => {
     setReadyAcpResolution();
     const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "dispatch-acp-"));
@@ -538,7 +513,7 @@ describe("tryDispatchAcpReply", () => {
     );
   });
 
-  it("unbinds stale bound conversations and returns null to allow fallback to regular LLM", async () => {
+  it("unbinds stale bound conversations before surfacing stale ACP resolution errors", async () => {
     const aliasSessionKey = "main";
     const canonicalSessionKey = "agent:main:main";
     managerMocks.resolveSession.mockReturnValue({
@@ -560,9 +535,9 @@ describe("tryDispatchAcpReply", () => {
         boundAt: 0,
       },
     ]);
-    const { dispatcher, result } = createDispatcher();
+    const { dispatcher } = createDispatcher();
 
-    const dispatchResult = await runDispatch({
+    await runDispatch({
       bodyForAgent: "test",
       dispatcher,
       sessionKeyOverride: aliasSessionKey,
@@ -574,9 +549,12 @@ describe("tryDispatchAcpReply", () => {
       targetSessionKey: canonicalSessionKey,
       reason: "acp-session-init-failed",
     });
-    // Returns null to allow fallback to regular LLM instead of sending error
-    expect(dispatchResult).toBeNull();
-    expect(dispatcher.sendFinalReply).not.toHaveBeenCalled();
+    expect(dispatcher.sendFinalReply).toHaveBeenCalledWith(
+      expect.objectContaining({
+        isError: true,
+        text: expect.stringContaining("ACP metadata is missing."),
+      }),
+    );
   });
 
   it("does not unbind valid bindings on generic ACP runTurn init failure", async () => {
@@ -605,7 +583,7 @@ describe("tryDispatchAcpReply", () => {
     );
   });
 
-  it("unbinds stale bindings on ACP runTurn missing-metadata failures and falls back to regular LLM", async () => {
+  it("unbinds stale bindings on ACP runTurn missing-metadata failures", async () => {
     const aliasSessionKey = "main";
     const canonicalSessionKey = "agent:main:main";
     managerMocks.resolveSession.mockReturnValue({
@@ -636,19 +614,23 @@ describe("tryDispatchAcpReply", () => {
     ]);
     const { dispatcher } = createDispatcher();
 
-    const dispatchResult = await runDispatch({
+    await runDispatch({
       bodyForAgent: "test",
       dispatcher,
       sessionKeyOverride: aliasSessionKey,
     });
 
-    expect(dispatchResult).toBeNull();
     expect(bindingServiceMocks.unbind).toHaveBeenCalledTimes(1);
     expect(bindingServiceMocks.unbind).toHaveBeenCalledWith({
       targetSessionKey: canonicalSessionKey,
       reason: "acp-session-init-failed",
     });
-    expect(dispatcher.sendFinalReply).not.toHaveBeenCalled();
+    expect(dispatcher.sendFinalReply).toHaveBeenCalledWith(
+      expect.objectContaining({
+        isError: true,
+        text: expect.stringContaining("ACP metadata is missing"),
+      }),
+    );
   });
 
   it("uses canonical session keys for bound-session identity notices", async () => {

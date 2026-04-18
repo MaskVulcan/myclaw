@@ -24,24 +24,20 @@ vi.mock("./pi-embedded-helpers.js", async () => ({
   sanitizeSessionMessagesImages: vi.fn(async (msgs) => msgs),
 }));
 
-vi.mock("../plugins/provider-runtime.js", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../plugins/provider-runtime.js")>();
-  return {
-    ...actual,
-    resolveProviderCapabilitiesWithPlugin: ({ provider }: { provider?: string }) =>
-      provider === "openrouter"
+vi.mock("../plugins/provider-runtime.js", () => ({
+  resolveProviderCapabilitiesWithPlugin: ({ provider }: { provider?: string }) =>
+    provider === "openrouter"
+      ? {
+          openAiCompatTurnValidation: false,
+          geminiThoughtSignatureSanitization: true,
+          geminiThoughtSignatureModelHints: ["gemini"],
+        }
+      : provider === "github-copilot"
         ? {
-            openAiCompatTurnValidation: false,
-            geminiThoughtSignatureSanitization: true,
-            geminiThoughtSignatureModelHints: ["gemini"],
+            dropThinkingBlockModelHints: ["claude"],
           }
-        : provider === "github-copilot"
-          ? {
-              dropThinkingBlockModelHints: ["claude"],
-            }
-          : undefined,
-  };
-});
+        : undefined,
+}));
 
 let sanitizeSessionHistory: SanitizeSessionHistoryFn;
 let mockedHelpers: SanitizeSessionHistoryHarness["mockedHelpers"];

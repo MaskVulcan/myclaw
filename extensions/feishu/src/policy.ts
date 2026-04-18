@@ -5,31 +5,10 @@ import {
 import type { OpenClawConfig } from "openclaw/plugin-sdk/core";
 import type { AllowlistMatch, ChannelGroupContext, GroupToolPolicyConfig } from "../runtime-api.js";
 import { evaluateSenderGroupAccessForPolicy } from "../runtime-api.js";
-import { detectIdType } from "./targets.js";
+import { normalizeFeishuTarget } from "./targets.js";
 import type { FeishuConfig, FeishuGroupConfig } from "./types.js";
 
 export type FeishuAllowlistMatch = AllowlistMatch<"wildcard" | "id">;
-
-const FEISHU_PROVIDER_PREFIX_RE = /^(feishu|lark):/i;
-
-function stripRepeatedFeishuProviderPrefixes(raw: string): string {
-  let normalized = raw.trim();
-  while (FEISHU_PROVIDER_PREFIX_RE.test(normalized)) {
-    normalized = normalized.replace(FEISHU_PROVIDER_PREFIX_RE, "").trim();
-  }
-  return normalized;
-}
-
-function canonicalizeFeishuAllowlistKey(params: { kind: "chat" | "user"; value: string }): string {
-  const value = params.value.trim();
-  if (!value) {
-    return "";
-  }
-  if (value === "*") {
-    return "*";
-  }
-  return `${params.kind}:${value}`;
-}
 
 function normalizeFeishuAllowEntry(raw: string): string {
   const trimmed = raw.trim();
@@ -39,50 +18,9 @@ function normalizeFeishuAllowEntry(raw: string): string {
   if (trimmed === "*") {
     return "*";
   }
-
-  const withoutProviderPrefix = stripRepeatedFeishuProviderPrefixes(trimmed);
-  if (withoutProviderPrefix === "*") {
-    return "*";
-  }
-  const lowered = withoutProviderPrefix.toLowerCase();
-  if (
-    lowered.startsWith("chat:") ||
-    lowered.startsWith("group:") ||
-    lowered.startsWith("channel:")
-  ) {
-    return canonicalizeFeishuAllowlistKey({
-      kind: "chat",
-      value: withoutProviderPrefix.slice(withoutProviderPrefix.indexOf(":") + 1),
-    });
-  }
-  if (lowered.startsWith("user:") || lowered.startsWith("dm:")) {
-    return canonicalizeFeishuAllowlistKey({
-      kind: "user",
-      value: withoutProviderPrefix.slice(withoutProviderPrefix.indexOf(":") + 1),
-    });
-  }
-  if (lowered.startsWith("open_id:")) {
-    return canonicalizeFeishuAllowlistKey({
-      kind: "user",
-      value: withoutProviderPrefix.slice(withoutProviderPrefix.indexOf(":") + 1),
-    });
-  }
-
-  const detectedType = detectIdType(withoutProviderPrefix);
-  if (detectedType === "chat_id") {
-    return canonicalizeFeishuAllowlistKey({
-      kind: "chat",
-      value: withoutProviderPrefix,
-    });
-  }
-  if (detectedType === "open_id" || detectedType === "user_id") {
-    return canonicalizeFeishuAllowlistKey({
-      kind: "user",
-      value: withoutProviderPrefix,
-    });
-  }
-
-  return "";
+  const withoutProviderPrefix = trimmed.replace(/^feishu:/i, "");
+  const normalized = normalizeFeishuTarget(withoutProviderPrefix) ?? withoutProviderPrefix;
+  return normalized.trim().toLowerCase();
 }
 
 export function resolveFeishuAllowlistMatch(params: {

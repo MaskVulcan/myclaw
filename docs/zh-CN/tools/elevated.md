@@ -40,7 +40,7 @@ x-i18n:
 
 1. 消息上的内联指令（仅适用于该消息）。
 2. 会话覆盖（通过发送仅含指令的消息设置）。
-3. 全局默认值（配置中的 `agents.defaults.elevatedDefault`；未设置时默认为 `off`）。
+3. 全局默认值（配置中的 `agents.defaults.elevatedDefault`）。
 
 ## 设置会话默认值
 

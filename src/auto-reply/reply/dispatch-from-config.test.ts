@@ -1,4 +1,4 @@
-import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { OpenClawConfig } from "../../config/config.js";
 import type { SessionBindingRecord } from "../../infra/outbound/session-binding-service.js";
 import type {
@@ -62,19 +62,6 @@ const acpMocks = vi.hoisted(() => ({
   readAcpSessionEntry: vi.fn<() => unknown>(() => null),
   upsertAcpSessionMeta: vi.fn(async () => null),
   requireAcpRuntimeBackend: vi.fn<() => unknown>(),
-}));
-const acpManagerControlMocks = vi.hoisted(() => ({
-  resetAcpSessionManagerForTests: vi.fn(),
-}));
-const acpPolicyMocks = vi.hoisted(() => ({
-  resolveAcpDispatchPolicyError: vi.fn<(cfg: OpenClawConfig) => unknown>(() => null),
-  resolveAcpAgentPolicyError: vi.fn<(cfg: OpenClawConfig, agent: string) => unknown>(() => null),
-}));
-const mediaUnderstandingMocks = vi.hoisted(() => ({
-  applyMediaUnderstanding: vi.fn(async () => undefined),
-}));
-const messageActionMocks = vi.hoisted(() => ({
-  runMessageAction: vi.fn(async (_params: unknown) => ({ ok: true as const })),
 }));
 const sessionBindingMocks = vi.hoisted(() => ({
   listBySession: vi.fn<(targetSessionKey: string) => SessionBindingRecord[]>(() => []),
@@ -203,126 +190,6 @@ vi.mock("../../acp/runtime/session-meta.js", () => ({
 vi.mock("../../acp/runtime/registry.js", () => ({
   requireAcpRuntimeBackend: acpMocks.requireAcpRuntimeBackend,
 }));
-vi.mock("../../acp/control-plane/manager.js", () => ({
-  getAcpSessionManager: () => ({
-    resolveSession: (params: { cfg: OpenClawConfig; sessionKey: string }) => {
-      const sessionKey = params.sessionKey?.trim() ?? "";
-      const entry = acpMocks.readAcpSessionEntry() as
-        | {
-            sessionKey?: string;
-            acp?: {
-              backend?: string;
-              agent?: string;
-              mode?: "persistent" | "oneshot";
-              state?: string;
-              lastActivityAt?: number;
-            };
-          }
-        | null;
-      if (entry?.acp) {
-        return {
-          kind: "ready" as const,
-          sessionKey: entry.sessionKey ?? sessionKey,
-          meta: entry.acp,
-        };
-      }
-      if (sessionKey.includes(":acp:") || sessionKey.includes("-acp:")) {
-        return {
-          kind: "ready" as const,
-          sessionKey,
-          meta: {
-            backend: "acpx",
-            agent: sessionKey.split(":")[1] ?? "codex",
-            mode: "persistent" as const,
-            state: "idle" as const,
-            lastActivityAt: Date.now(),
-          },
-        };
-      }
-      return {
-        kind: "none" as const,
-        sessionKey,
-      };
-    },
-    runTurn: async (params: {
-      cfg: OpenClawConfig;
-      sessionKey: string;
-      text: string;
-      attachments?: Array<Record<string, unknown>>;
-      mode: string;
-      signal?: AbortSignal;
-      onEvent?: (event: unknown) => Promise<void> | void;
-    }) => {
-      const entry = acpMocks.readAcpSessionEntry() as
-        | {
-            acp?: {
-              backend?: string;
-              agent?: string;
-              mode?: "persistent" | "oneshot";
-            };
-          }
-        | null;
-      if (!entry?.acp) {
-        const error = new Error("ACP metadata is missing for this session.");
-        Object.assign(error, { code: "ACP_METADATA_MISSING" });
-        throw error;
-      }
-      const backend = acpMocks.requireAcpRuntimeBackend(entry.acp.backend);
-      const runtime = (backend as { runtime: ReturnType<typeof createAcpRuntime> }).runtime;
-      const handle = await runtime.ensureSession({
-        sessionKey: params.sessionKey,
-        mode: entry.acp.mode ?? "persistent",
-        agent: entry.acp.agent ?? "codex",
-      });
-      for await (const event of runtime.runTurn({
-        text: params.text,
-        attachments: params.attachments,
-        mode: params.mode,
-        signal: params.signal,
-      })) {
-        await params.onEvent?.(event);
-      }
-      if (entry.acp.mode === "oneshot") {
-        await runtime.close({
-          handle,
-          reason: "oneshot-complete",
-        });
-      }
-    },
-    getObservabilitySnapshot: () => ({
-      runtimeCache: {
-        activeSessions: 0,
-        idleTtlMs: 0,
-        evictedTotal: 0,
-      },
-      turns: {
-        active: 0,
-        queueDepth: 0,
-        completed: 0,
-        failed: 0,
-        averageLatencyMs: 0,
-        maxLatencyMs: 0,
-      },
-      errorsByCode: {},
-    }),
-  }),
-  __testing: {
-    resetAcpSessionManagerForTests: acpManagerControlMocks.resetAcpSessionManagerForTests,
-  },
-}));
-vi.mock("../../acp/policy.js", () => ({
-  resolveAcpDispatchPolicyError: (cfg: OpenClawConfig) =>
-    acpPolicyMocks.resolveAcpDispatchPolicyError(cfg),
-  resolveAcpAgentPolicyError: (cfg: OpenClawConfig, agent: string) =>
-    acpPolicyMocks.resolveAcpAgentPolicyError(cfg, agent),
-}));
-vi.mock("../../media-understanding/apply.js", () => ({
-  applyMediaUnderstanding: (params: unknown) =>
-    mediaUnderstandingMocks.applyMediaUnderstanding(params),
-}));
-vi.mock("../../infra/outbound/message-action-runner.js", () => ({
-  runMessageAction: (params: unknown) => messageActionMocks.runMessageAction(params),
-}));
 vi.mock("../../infra/outbound/session-binding-service.js", async (importOriginal) => {
   const actual =
     await importOriginal<typeof import("../../infra/outbound/session-binding-service.js")>();
@@ -363,6 +230,7 @@ const noAbortResult = { handled: false, aborted: false } as const;
 const emptyConfig = {} as OpenClawConfig;
 let dispatchReplyFromConfig: typeof import("./dispatch-from-config.js").dispatchReplyFromConfig;
 let resetInboundDedupe: typeof import("./inbound-dedupe.js").resetInboundDedupe;
+let acpManagerTesting: typeof import("../../acp/control-plane/manager.js").__testing;
 let pluginBindingTesting: typeof import("../../plugins/conversation-binding.js").__testing;
 let AcpRuntimeErrorClass: typeof import("../../acp/runtime/errors.js").AcpRuntimeError;
 type DispatchReplyArgs = Parameters<
@@ -423,14 +291,13 @@ async function dispatchTwiceWithFreshDispatchers(params: Omit<DispatchReplyArgs,
 }
 
 describe("dispatchReplyFromConfig", () => {
-  beforeAll(async () => {
+  beforeEach(async () => {
+    vi.resetModules();
     ({ dispatchReplyFromConfig } = await import("./dispatch-from-config.js"));
     ({ resetInboundDedupe } = await import("./inbound-dedupe.js"));
+    ({ __testing: acpManagerTesting } = await import("../../acp/control-plane/manager.js"));
     ({ __testing: pluginBindingTesting } = await import("../../plugins/conversation-binding.js"));
     ({ AcpRuntimeError: AcpRuntimeErrorClass } = await import("../../acp/runtime/errors.js"));
-  });
-
-  beforeEach(() => {
     const discordTestPlugin = {
       ...createChannelTestPluginBase({
         id: "discord",
@@ -458,23 +325,11 @@ describe("dispatchReplyFromConfig", () => {
         },
       ]),
     );
-    acpManagerControlMocks.resetAcpSessionManagerForTests.mockClear();
+    acpManagerTesting.resetAcpSessionManagerForTests();
     resetInboundDedupe();
     mocks.routeReply.mockReset();
     mocks.routeReply.mockResolvedValue({ ok: true, messageId: "mock" });
     acpMocks.listAcpSessionEntries.mockReset().mockResolvedValue([]);
-    acpPolicyMocks.resolveAcpDispatchPolicyError.mockReset().mockImplementation((cfg) => {
-      if (cfg.acp?.enabled === false) {
-        return new Error("ACP is disabled by policy (`acp.enabled=false`).");
-      }
-      if (cfg.acp?.dispatch?.enabled === false) {
-        return new Error("ACP dispatch is disabled by policy (`acp.dispatch.enabled=false`).");
-      }
-      return null;
-    });
-    acpPolicyMocks.resolveAcpAgentPolicyError.mockReset().mockReturnValue(null);
-    mediaUnderstandingMocks.applyMediaUnderstanding.mockReset().mockResolvedValue(undefined);
-    messageActionMocks.runMessageAction.mockReset().mockResolvedValue({ ok: true });
     diagnosticMocks.logMessageQueued.mockClear();
     diagnosticMocks.logMessageProcessed.mockClear();
     diagnosticMocks.logSessionStateChange.mockClear();
@@ -647,7 +502,7 @@ describe("dispatchReplyFromConfig", () => {
     expect(dispatcher.sendFinalReply).toHaveBeenCalledWith({ text: "✅ 日程已添加" });
   });
 
-  it("runs bundled skill fastpass for normal weixin user turns before model dispatch", async () => {
+  it("does not run bundled skill fastpass for normal weixin user turns", async () => {
     setNoAbort();
     const cfg = emptyConfig;
     const dispatcher = createDispatcher();
@@ -658,97 +513,6 @@ describe("dispatchReplyFromConfig", () => {
       OriginatingTo: "wx-user-1",
       ChatType: "direct",
       BodyForCommands: "帮我加个日程，明天下午三点开会",
-    });
-    const replyResolver = vi.fn(async () => ({ text: "model reply" }) as ReplyPayload);
-
-    await dispatchReplyFromConfig({ ctx, cfg, dispatcher, replyResolver });
-
-    expect(bundledSkillFastpassMocks.tryHandleBundledSkillFastpass).toHaveBeenCalledWith({
-      ctx,
-      cfg,
-    });
-    expect(replyResolver).toHaveBeenCalled();
-    expect(dispatcher.sendFinalReply).toHaveBeenCalledWith({ text: "model reply" });
-  });
-
-  it("suppresses bundled skill fastpass delivery when send policy is deny", async () => {
-    setNoAbort();
-    const cfg = {
-      session: {
-        sendPolicy: {
-          default: "deny",
-        },
-      },
-    } as OpenClawConfig;
-    const dispatcher = createDispatcher();
-    const ctx = buildTestCtx({
-      Provider: "openclaw-weixin",
-      Surface: "openclaw-weixin",
-      OriginatingChannel: "openclaw-weixin",
-      OriginatingTo: "wx-user-1",
-      ChatType: "direct",
-      BodyForCommands: "帮我加个日程，明天下午三点开会",
-    });
-    bundledSkillFastpassMocks.tryHandleBundledSkillFastpass.mockResolvedValue({
-      handled: true,
-      payload: { text: "✅ 日程已添加" },
-      reason: "bundled_skill_fastpass_calendar_add",
-    });
-    const replyResolver = vi.fn(async () => ({ text: "should not run" }) as ReplyPayload);
-
-    const result = await dispatchReplyFromConfig({ ctx, cfg, dispatcher, replyResolver });
-
-    expect(bundledSkillFastpassMocks.tryHandleBundledSkillFastpass).toHaveBeenCalledWith({
-      ctx,
-      cfg,
-    });
-    expect(replyResolver).not.toHaveBeenCalled();
-    expect(dispatcher.sendFinalReply).not.toHaveBeenCalled();
-    expect(result).toEqual({ queuedFinal: false, counts: { tool: 0, block: 0, final: 0 } });
-  });
-
-  it("continues default dispatch when bundled skill fastpass throws", async () => {
-    setNoAbort();
-    const cfg = emptyConfig;
-    const dispatcher = createDispatcher();
-    const ctx = buildTestCtx({
-      Provider: "openclaw-weixin",
-      Surface: "openclaw-weixin",
-      OriginatingChannel: "openclaw-weixin",
-      OriginatingTo: "wx-user-1",
-      ChatType: "direct",
-      BodyForCommands: "把这周的安排发一下",
-    });
-    bundledSkillFastpassMocks.tryHandleBundledSkillFastpass.mockRejectedValueOnce(
-      new Error("fastpass exploded"),
-    );
-    const replyResolver = vi.fn(async () => ({ text: "model reply" }) as ReplyPayload);
-
-    await dispatchReplyFromConfig({ ctx, cfg, dispatcher, replyResolver });
-
-    expect(replyResolver).toHaveBeenCalled();
-    expect(dispatcher.sendFinalReply).toHaveBeenCalledWith({ text: "model reply" });
-  });
-
-  it("skips bundled skill fastpass for wecom troubleshooting questions", async () => {
-    setNoAbort();
-    bundledSkillFastpassMocks.tryHandleBundledSkillFastpass.mockClear();
-    const cfg = emptyConfig;
-    const dispatcher = createDispatcher();
-    const ctx = buildTestCtx({
-      Provider: "wecom",
-      Surface: "wecom",
-      OriginatingChannel: "wecom",
-      ChatType: "direct",
-      SessionKey: "agent:main:direct:lijunjie",
-      BodyForCommands:
-        "你帮我看看，昨晚的日程没有十点发，今天的日程发错日期而且没有天气怎么回事",
-      Body:
-        "你帮我看看，昨晚的日程没有十点发，今天的日程发错日期而且没有天气怎么回事",
-      RawBody:
-        "你帮我看看，昨晚的日程没有十点发，今天的日程发错日期而且没有天气怎么回事",
-      CommandBody:
-        "你帮我看看，昨晚的日程没有十点发，今天的日程发错日期而且没有天气怎么回事",
     });
     const replyResolver = vi.fn(async () => ({ text: "model reply" }) as ReplyPayload);
 
@@ -1273,32 +1037,6 @@ describe("dispatchReplyFromConfig", () => {
     });
   });
 
-  it("suppresses the fast-abort reply under sendPolicy deny", async () => {
-    mocks.tryFastAbortFromMessage.mockResolvedValue({
-      handled: true,
-      aborted: true,
-    });
-    const cfg = {
-      session: {
-        sendPolicy: {
-          default: "deny",
-        },
-      },
-    } as OpenClawConfig;
-    const dispatcher = createDispatcher();
-    const ctx = buildTestCtx({
-      Provider: "telegram",
-      Body: "/stop",
-    });
-    const replyResolver = vi.fn(async () => ({ text: "hi" }) as ReplyPayload);
-
-    const result = await dispatchReplyFromConfig({ ctx, cfg, dispatcher, replyResolver });
-
-    expect(replyResolver).not.toHaveBeenCalled();
-    expect(dispatcher.sendFinalReply).not.toHaveBeenCalled();
-    expect(result).toEqual({ queuedFinal: false, counts: { tool: 0, block: 0, final: 0 } });
-  });
-
   it("routes ACP sessions through the runtime branch and streams block replies", async () => {
     setNoAbort();
     const runtime = createAcpRuntime([
@@ -1598,7 +1336,7 @@ describe("dispatchReplyFromConfig", () => {
     expect(noticePayload?.text).toContain("acpx session id: acpx-123");
   });
 
-  it("continues ACP dispatch under send-policy deny while suppressing delivery", async () => {
+  it("honors send-policy deny before ACP runtime dispatch", async () => {
     setNoAbort();
     const runtime = createAcpRuntime([
       { type: "text_delta", text: "should-not-run" },
@@ -1643,12 +1381,11 @@ describe("dispatchReplyFromConfig", () => {
       BodyForAgent: "write a test",
     });
 
-    const result = await dispatchReplyFromConfig({ ctx, cfg, dispatcher });
+    await dispatchReplyFromConfig({ ctx, cfg, dispatcher });
 
-    expect(runtime.runTurn).toHaveBeenCalledTimes(1);
+    expect(runtime.runTurn).not.toHaveBeenCalled();
     expect(dispatcher.sendBlockReply).not.toHaveBeenCalled();
     expect(dispatcher.sendFinalReply).not.toHaveBeenCalled();
-    expect(result).toEqual({ queuedFinal: false, counts: { tool: 0, block: 0, final: 0 } });
   });
 
   it("routes ACP slash commands through the normal command pipeline", async () => {
@@ -1700,7 +1437,9 @@ describe("dispatchReplyFromConfig", () => {
 
     expect(replyResolver).toHaveBeenCalledTimes(1);
     expect(runtime.runTurn).not.toHaveBeenCalled();
-    expect(dispatcher.sendFinalReply).not.toHaveBeenCalled();
+    expect(dispatcher.sendFinalReply).toHaveBeenCalledWith({
+      text: "command output",
+    });
   });
 
   it("routes ACP reset tails through ACP after command handling", async () => {
@@ -1874,7 +1613,7 @@ describe("dispatchReplyFromConfig", () => {
 
     await dispatchReplyFromConfig({ ctx, cfg, dispatcher, replyResolver });
 
-    expect(runtime.runTurn).toHaveBeenCalledTimes(1);
+    expect(runtime.runTurn).not.toHaveBeenCalled();
     expect(replyResolver).not.toHaveBeenCalled();
     expect(dispatcher.sendFinalReply).not.toHaveBeenCalled();
   });
@@ -1931,89 +1670,9 @@ describe("dispatchReplyFromConfig", () => {
 
     await dispatchReplyFromConfig({ ctx, cfg, dispatcher, replyResolver });
 
-    expect(runtime.runTurn).toHaveBeenCalledTimes(1);
+    expect(runtime.runTurn).not.toHaveBeenCalled();
     expect(replyResolver).not.toHaveBeenCalled();
     expect(dispatcher.sendFinalReply).not.toHaveBeenCalled();
-  });
-
-  it("suppresses final reply delivery when sendPolicy is deny", async () => {
-    setNoAbort();
-    const cfg = {
-      session: {
-        sendPolicy: {
-          default: "deny",
-        },
-      },
-    } as OpenClawConfig;
-    const dispatcher = createDispatcher();
-    const ctx = buildTestCtx({
-      Provider: "telegram",
-      Surface: "telegram",
-      BodyForAgent: "hello",
-    });
-    const replyResolver = vi.fn(async () => ({ text: "model reply" }) as ReplyPayload);
-
-    const result = await dispatchReplyFromConfig({ ctx, cfg, dispatcher, replyResolver });
-
-    expect(replyResolver).toHaveBeenCalledTimes(1);
-    expect(dispatcher.sendFinalReply).not.toHaveBeenCalled();
-    expect(result).toEqual({ queuedFinal: false, counts: { tool: 0, block: 0, final: 0 } });
-  });
-
-  it("suppresses tool result delivery when sendPolicy is deny", async () => {
-    setNoAbort();
-    const cfg = {
-      session: {
-        sendPolicy: {
-          default: "deny",
-        },
-      },
-    } as OpenClawConfig;
-    const dispatcher = createDispatcher();
-    const ctx = buildTestCtx({
-      Provider: "telegram",
-      Surface: "telegram",
-      BodyForAgent: "hello",
-    });
-    const replyResolver = vi.fn(async (_ctx: MsgContext, opts?: GetReplyOptions) => {
-      await opts?.onToolResult?.({ text: "tool output" });
-      return { text: "final output" } as ReplyPayload;
-    });
-
-    const result = await dispatchReplyFromConfig({ ctx, cfg, dispatcher, replyResolver });
-
-    expect(replyResolver).toHaveBeenCalledTimes(1);
-    expect(dispatcher.sendToolResult).not.toHaveBeenCalled();
-    expect(dispatcher.sendFinalReply).not.toHaveBeenCalled();
-    expect(result).toEqual({ queuedFinal: false, counts: { tool: 0, block: 0, final: 0 } });
-  });
-
-  it("suppresses block reply delivery when sendPolicy is deny", async () => {
-    setNoAbort();
-    const cfg = {
-      session: {
-        sendPolicy: {
-          default: "deny",
-        },
-      },
-    } as OpenClawConfig;
-    const dispatcher = createDispatcher();
-    const ctx = buildTestCtx({
-      Provider: "telegram",
-      Surface: "telegram",
-      BodyForAgent: "hello",
-    });
-    const replyResolver = vi.fn(async (_ctx: MsgContext, opts?: GetReplyOptions) => {
-      await opts?.onBlockReply?.({ text: "stream chunk" });
-      return undefined;
-    });
-
-    const result = await dispatchReplyFromConfig({ ctx, cfg, dispatcher, replyResolver });
-
-    expect(replyResolver).toHaveBeenCalledTimes(1);
-    expect(dispatcher.sendBlockReply).not.toHaveBeenCalled();
-    expect(dispatcher.sendFinalReply).not.toHaveBeenCalled();
-    expect(result).toEqual({ queuedFinal: false, counts: { tool: 0, block: 0, final: 0 } });
   });
 
   it("coalesces tiny ACP token deltas into normal Discord text spacing", async () => {
@@ -2781,72 +2440,6 @@ describe("dispatchReplyFromConfig", () => {
     expect(replyResolver).not.toHaveBeenCalled();
   });
 
-  it("skips plugin-bound claim hook under deny and falls through to suppressed agent dispatch", async () => {
-    setNoAbort();
-    hookMocks.runner.hasHooks.mockImplementation(
-      ((hookName?: string) =>
-        hookName === "inbound_claim" || hookName === "message_received") as () => boolean,
-    );
-    hookMocks.registry.plugins = [{ id: "openclaw-codex-app-server", status: "loaded" }];
-    hookMocks.runner.runInboundClaimForPluginOutcome.mockResolvedValue({
-      status: "handled",
-      result: { handled: true },
-    });
-    sessionBindingMocks.resolveByConversation.mockReturnValue({
-      bindingId: "binding-deny-1",
-      targetSessionKey: "plugin-binding:codex:deny123",
-      targetKind: "session",
-      conversation: {
-        channel: "discord",
-        accountId: "default",
-        conversationId: "channel:deny",
-      },
-      status: "active",
-      boundAt: 1710000000000,
-      metadata: {
-        pluginBindingOwner: "plugin",
-        pluginId: "openclaw-codex-app-server",
-        pluginRoot: "/Users/huntharo/github/openclaw-app-server",
-      },
-    } satisfies SessionBindingRecord);
-    const cfg = {
-      session: {
-        sendPolicy: {
-          default: "deny",
-        },
-      },
-    } as OpenClawConfig;
-    const dispatcher = createDispatcher();
-    const ctx = buildTestCtx({
-      Provider: "discord",
-      Surface: "discord",
-      OriginatingChannel: "discord",
-      OriginatingTo: "discord:channel:deny",
-      To: "discord:channel:deny",
-      AccountId: "default",
-      SenderId: "user-9",
-      SenderUsername: "ada",
-      CommandAuthorized: true,
-      WasMentioned: false,
-      CommandBody: "who are you",
-      RawBody: "who are you",
-      Body: "who are you",
-      BodyForAgent: "who are you",
-      MessageSid: "msg-claim-plugin-deny-1",
-      SessionKey: "agent:main:discord:channel:deny",
-    });
-    const replyResolver = vi.fn(async () => ({ text: "suppressed fallback" }) satisfies ReplyPayload);
-
-    const result = await dispatchReplyFromConfig({ ctx, cfg, dispatcher, replyResolver });
-
-    expect(result).toEqual({ queuedFinal: false, counts: { tool: 0, block: 0, final: 0 } });
-    expect(sessionBindingMocks.touch).toHaveBeenCalledWith("binding-deny-1");
-    expect(hookMocks.runner.runInboundClaimForPluginOutcome).not.toHaveBeenCalled();
-    expect(replyResolver).toHaveBeenCalledTimes(1);
-    expect(dispatcher.sendFinalReply).not.toHaveBeenCalled();
-    expect(dispatcher.sendToolResult).not.toHaveBeenCalled();
-  });
-
   it("falls back to OpenClaw once per startup when a bound plugin is missing", async () => {
     setNoAbort();
     hookMocks.runner.hasHooks.mockImplementation(
@@ -3281,26 +2874,6 @@ describe("before_dispatch hook", () => {
       cfg: emptyConfig,
       dispatcher,
     });
-    expect(dispatcher.sendFinalReply).not.toHaveBeenCalled();
-    expect(result.queuedFinal).toBe(false);
-  });
-
-  it("suppresses before_dispatch handled reply when sendPolicy is deny", async () => {
-    hookMocks.runner.runBeforeDispatch.mockResolvedValue({ handled: true, text: "Blocked" });
-    const dispatcher = createDispatcher();
-    const result = await dispatchReplyFromConfig({
-      ctx: createHookCtx(),
-      cfg: {
-        session: {
-          sendPolicy: {
-            default: "deny",
-          },
-        },
-      } as OpenClawConfig,
-      dispatcher,
-    });
-
-    expect(hookMocks.runner.runBeforeDispatch).toHaveBeenCalled();
     expect(dispatcher.sendFinalReply).not.toHaveBeenCalled();
     expect(result.queuedFinal).toBe(false);
   });

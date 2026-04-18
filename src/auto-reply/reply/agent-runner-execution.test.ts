@@ -312,9 +312,7 @@ describe("runAgentTurnWithFallback", () => {
     expect(result.kind).toBe("final");
     if (result.kind === "final") {
       expect(result.payload.text).toContain("Agent failed before reply");
-      expect(result.payload.text).toContain("Please try again in a moment.");
       expect(result.payload.text).not.toContain("Rate-limited");
-      expect(result.payload.text).not.toContain("openclaw logs --follow");
     }
   });
 

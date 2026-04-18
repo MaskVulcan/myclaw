@@ -8,33 +8,20 @@ vi.mock("../plugins/manifest-registry.js", () => ({
 
 describe("validateConfigObjectRawWithPlugins channel metadata", () => {
   it("applies bundled channel defaults from plugin-owned schema metadata", async () => {
-    const channelId = "acmechat";
     mockLoadPluginManifestRegistry.mockReturnValue({
       diagnostics: [],
       plugins: [
         {
-          id: channelId,
-          name: "Acme Chat",
-          description: "Acme Chat plugin",
+          id: "telegram",
           origin: "bundled",
-          channels: [channelId],
-          providers: [],
-          cliBackends: [],
-          skills: [],
-          hooks: [],
-          rootDir: `/tmp/plugins/${channelId}`,
-          source: `/tmp/plugins/${channelId}`,
-          manifestPath: `/tmp/plugins/${channelId}/plugin.json`,
-          configUiHints: {},
+          channels: ["telegram"],
           channelCatalogMeta: {
-            id: channelId,
-            label: "Acme Chat",
-            blurb: "Acme Chat channel",
+            id: "telegram",
+            label: "Telegram",
+            blurb: "Telegram channel",
           },
           channelConfigs: {
-            [channelId]: {
-              label: "Acme Chat",
-              description: "Acme Chat channel",
+            telegram: {
               schema: {
                 type: "object",
                 properties: {
@@ -56,13 +43,13 @@ describe("validateConfigObjectRawWithPlugins channel metadata", () => {
     const { validateConfigObjectRawWithPlugins } = await import("./validation.js");
     const result = validateConfigObjectRawWithPlugins({
       channels: {
-        [channelId]: {},
+        telegram: {},
       },
     });
 
     expect(result.ok).toBe(true);
     if (result.ok) {
-      expect(result.config.channels?.[channelId]).toEqual(
+      expect(result.config.channels?.telegram).toEqual(
         expect.objectContaining({ dmPolicy: "pairing" }),
       );
     }

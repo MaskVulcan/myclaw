@@ -43,6 +43,12 @@ if (process.getMaxListeners() > 0 && process.getMaxListeners() < TEST_PROCESS_MA
   process.setMaxListeners(TEST_PROCESS_MAX_LISTENERS);
 }
 
+import { resetContextWindowCacheForTest } from "../src/agents/context.js";
+import { resetModelsJsonReadyCacheForTest } from "../src/agents/models-config.js";
+import {
+  drainSessionWriteLockStateForTest,
+  resetSessionWriteLockStateForTest,
+} from "../src/agents/session-write-lock.js";
 import { createTopLevelChannelReplyToModeResolver } from "../src/channels/plugins/threading-helpers.js";
 import type {
   ChannelId,
@@ -53,8 +59,8 @@ import type { OpenClawConfig } from "../src/config/config.js";
 import type { OutboundSendDeps } from "../src/infra/outbound/deliver.js";
 import { installProcessWarningFilter } from "../src/infra/warning-filter.js";
 import type { PluginRegistry } from "../src/plugins/registry.js";
-import { resetPluginRuntimeStateForTest, setActivePluginRegistry } from "../src/plugins/runtime.js";
 import { createTestRegistry } from "../src/test-utils/channel-plugins.js";
+import { cleanupSessionStateForTest } from "../src/test-utils/session-state-cleanup.js";
 import { withIsolatedTestHome } from "./test-env.js";
 
 // Set HOME/state isolation before importing any runtime OpenClaw modules.
@@ -62,35 +68,35 @@ const testEnv = withIsolatedTestHome();
 
 installProcessWarningFilter();
 
+const REGISTRY_STATE = Symbol.for("openclaw.pluginRegistryState");
+
+type RegistryState = {
+  registry: PluginRegistry | null;
+  httpRouteRegistry: PluginRegistry | null;
+  httpRouteRegistryPinned: boolean;
+  key: string | null;
+  version: number;
+};
+
+const globalRegistryState = (() => {
+  const globalState = globalThis as typeof globalThis & {
+    [REGISTRY_STATE]?: RegistryState;
+  };
+  if (!globalState[REGISTRY_STATE]) {
+    globalState[REGISTRY_STATE] = {
+      registry: null,
+      httpRouteRegistry: null,
+      httpRouteRegistryPinned: false,
+      key: null,
+      version: 0,
+    };
+  }
+  return globalState[REGISTRY_STATE];
+})();
+
 const pickSendFn = (id: ChannelId, deps?: OutboundSendDeps) => {
   return deps?.[id] as ((...args: unknown[]) => Promise<unknown>) | undefined;
 };
-
-type TestCleanupModules = {
-  resetContextWindowCacheForTest: typeof import("../src/agents/context.js").resetContextWindowCacheForTest;
-  resetModelsJsonReadyCacheForTest: typeof import("../src/agents/models-config.js").resetModelsJsonReadyCacheForTest;
-  drainSessionWriteLockStateForTest: typeof import("../src/agents/session-write-lock.js").drainSessionWriteLockStateForTest;
-  resetSessionWriteLockStateForTest: typeof import("../src/agents/session-write-lock.js").resetSessionWriteLockStateForTest;
-  cleanupSessionStateForTest: typeof import("../src/test-utils/session-state-cleanup.js").cleanupSessionStateForTest;
-};
-
-let testCleanupModulesPromise: Promise<TestCleanupModules> | undefined;
-
-function loadTestCleanupModules(): Promise<TestCleanupModules> {
-  testCleanupModulesPromise ??= Promise.all([
-    import("../src/agents/context.js"),
-    import("../src/agents/models-config.js"),
-    import("../src/agents/session-write-lock.js"),
-    import("../src/test-utils/session-state-cleanup.js"),
-  ]).then(([contextModule, modelsConfigModule, sessionWriteLockModule, sessionCleanupModule]) => ({
-    resetContextWindowCacheForTest: contextModule.resetContextWindowCacheForTest,
-    resetModelsJsonReadyCacheForTest: modelsConfigModule.resetModelsJsonReadyCacheForTest,
-    drainSessionWriteLockStateForTest: sessionWriteLockModule.drainSessionWriteLockStateForTest,
-    resetSessionWriteLockStateForTest: sessionWriteLockModule.resetSessionWriteLockStateForTest,
-    cleanupSessionStateForTest: sessionCleanupModule.cleanupSessionStateForTest,
-  }));
-  return testCleanupModulesPromise;
-}
 
 function resolveSlackStubReplyToMode(params: {
   cfg: OpenClawConfig;
@@ -306,8 +312,10 @@ const DEFAULT_PLUGIN_REGISTRY = new Proxy({} as PluginRegistry, {
 });
 
 function installDefaultPluginRegistry(): void {
-  resetPluginRuntimeStateForTest();
-  setActivePluginRegistry(DEFAULT_PLUGIN_REGISTRY);
+  globalRegistryState.registry = DEFAULT_PLUGIN_REGISTRY;
+  if (!globalRegistryState.httpRouteRegistryPinned) {
+    globalRegistryState.httpRouteRegistry = DEFAULT_PLUGIN_REGISTRY;
+  }
 }
 
 beforeAll(() => {
@@ -315,17 +323,19 @@ beforeAll(() => {
 });
 
 afterEach(async () => {
-  const cleanupModules = await loadTestCleanupModules();
-  await cleanupModules.cleanupSessionStateForTest();
-  cleanupModules.resetContextWindowCacheForTest();
-  cleanupModules.resetModelsJsonReadyCacheForTest();
-  cleanupModules.resetSessionWriteLockStateForTest();
-  installDefaultPluginRegistry();
+  await cleanupSessionStateForTest();
+  resetContextWindowCacheForTest();
+  resetModelsJsonReadyCacheForTest();
+  resetSessionWriteLockStateForTest();
+  if (globalRegistryState.registry !== DEFAULT_PLUGIN_REGISTRY) {
+    installDefaultPluginRegistry();
+    globalRegistryState.key = null;
+    globalRegistryState.version += 1;
+  }
 });
 
 afterAll(async () => {
-  const cleanupModules = await loadTestCleanupModules();
-  await cleanupModules.cleanupSessionStateForTest();
-  await cleanupModules.drainSessionWriteLockStateForTest();
+  await cleanupSessionStateForTest();
+  await drainSessionWriteLockStateForTest();
   testEnv.cleanup();
 });

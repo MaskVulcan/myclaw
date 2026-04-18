@@ -1,5 +1,5 @@
 ---
-summary: "CLI reference for `openclaw plugins` (list, install, marketplace, uninstall, enable/disable, doctor)"
+summary: "CLI reference for `openclaw plugins` (list/search/install/inspect/validate/marketplace/uninstall/enable/disable/doctor)"
 read_when:
   - You want to install or manage Gateway plugins or compatible bundles
   - You want to debug plugin load failures
@@ -21,8 +21,11 @@ Related:
 
 ```bash
 openclaw plugins list
+openclaw plugins search <query>
 openclaw plugins install <path-or-spec>
 openclaw plugins inspect <id>
+openclaw plugins validate
+openclaw plugins validate <id>
 openclaw plugins enable <id>
 openclaw plugins disable <id>
 openclaw plugins uninstall <id>
@@ -41,7 +44,20 @@ manifests instead.
 
 `plugins list` shows `Format: openclaw` or `Format: bundle`. Verbose list/info
 output also shows the bundle subtype (`codex`, `claude`, or `cursor`) plus detected bundle
-capabilities.
+capabilities. Plugins that declare `catalog` in `openclaw.plugin.json` also
+surface richer discovery metadata in list/inspect/JSON output.
+
+### Search
+
+```bash
+openclaw plugins search voice
+openclaw plugins search --family code-plugin
+openclaw plugins search --json
+```
+
+`search` queries ClawHub package search directly and returns both native
+OpenClaw plugins and compatible bundles. Use `--family code-plugin` or
+`--family bundle-plugin` to filter one side explicitly.
 
 ### Install
 
@@ -215,3 +231,16 @@ The `--json` flag outputs a machine-readable report suitable for scripting and
 auditing.
 
 `info` is an alias for `inspect`.
+
+### Validate
+
+```bash
+openclaw plugins validate
+openclaw plugins validate <id>
+openclaw plugins validate --json
+```
+
+`validate` audits plugin-side discovery metadata, especially the shared
+`catalog` block in `openclaw.plugin.json`. It reports whether a plugin has
+enough category, tags, interaction-mode, example, security, and quality
+metadata to participate cleanly in CLI/gateway catalog surfaces.

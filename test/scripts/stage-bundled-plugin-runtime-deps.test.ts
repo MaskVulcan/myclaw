@@ -4,7 +4,6 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   resolveNpmRunner,
-  resolveRuntimeDepsInstallTimeoutMs,
   stageBundledPluginRuntimeDeps,
 } from "../../scripts/stage-bundled-plugin-runtime-deps.mjs";
 
@@ -122,33 +121,6 @@ describe("resolveNpmRunner", () => {
         platform: "win32",
       }),
     ).toThrow("OpenClaw refuses to shell out to bare npm on Windows");
-  });
-});
-
-describe("resolveRuntimeDepsInstallTimeoutMs", () => {
-  it("defaults to five minutes when unset", () => {
-    expect(resolveRuntimeDepsInstallTimeoutMs({})).toBe(5 * 60 * 1000);
-  });
-
-  it("accepts a positive override from the environment", () => {
-    expect(
-      resolveRuntimeDepsInstallTimeoutMs({
-        OPENCLAW_RUNTIME_DEPS_INSTALL_TIMEOUT_MS: "90000",
-      }),
-    ).toBe(90000);
-  });
-
-  it("falls back to the default when the override is invalid", () => {
-    expect(
-      resolveRuntimeDepsInstallTimeoutMs({
-        OPENCLAW_RUNTIME_DEPS_INSTALL_TIMEOUT_MS: "nope",
-      }),
-    ).toBe(5 * 60 * 1000);
-    expect(
-      resolveRuntimeDepsInstallTimeoutMs({
-        OPENCLAW_RUNTIME_DEPS_INSTALL_TIMEOUT_MS: "0",
-      }),
-    ).toBe(5 * 60 * 1000);
   });
 });
 

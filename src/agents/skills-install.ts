@@ -3,6 +3,10 @@ import path from "node:path";
 import type { OpenClawConfig } from "../config/config.js";
 import { resolveBrewExecutable } from "../infra/brew.js";
 import { runCommandWithTimeout, type CommandOptions } from "../process/exec.js";
+import {
+  evaluateInstallScanPolicy,
+  type InstallTrustLevel,
+} from "../security/install-scan-policy.js";
 import { resolveUserPath } from "../utils.js";
 import { installDownloadSpec } from "./skills-install-download.js";
 import { formatInstallFailureMessage } from "./skills-install-output.js";
@@ -14,10 +18,6 @@ import {
   type SkillInstallSpec,
   type SkillsInstallPreferences,
 } from "./skills.js";
-import {
-  evaluateInstallScanPolicy,
-  type InstallTrustLevel,
-} from "../security/install-scan-policy.js";
 
 export type SkillInstallRequest = {
   workspaceDir: string;

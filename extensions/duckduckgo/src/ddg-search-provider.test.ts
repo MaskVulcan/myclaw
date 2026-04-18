@@ -224,43 +224,4 @@ describe("duckduckgo web search provider", () => {
       },
     ]);
   });
-
-  it("parses Bing RSS items as a transport fallback", () => {
-    const rss = `<?xml version="1.0" encoding="utf-8"?>
-      <rss version="2.0">
-        <channel>
-          <item>
-            <title>Hong Kong Weather Forecast</title>
-            <link>https://www.weather.gov.hk/en/wxinfo/currwx/flw.htm</link>
-            <description>Weather forecast of today &amp; tomorrow for Hong Kong.</description>
-          </item>
-          <item>
-            <title><![CDATA[Hong Kong Observatory]]></title>
-            <link><![CDATA[https://www.hko.gov.hk/en/wxinfo/currwx/fnd.htm]]></link>
-            <description><![CDATA[9-day Weather Forecast]]></description>
-          </item>
-        </channel>
-      </rss>`;
-
-    expect(ddgClientTesting.parseBingRss(rss)).toEqual([
-      {
-        title: "Hong Kong Weather Forecast",
-        url: "https://www.weather.gov.hk/en/wxinfo/currwx/flw.htm",
-        snippet: "Weather forecast of today & tomorrow for Hong Kong.",
-      },
-      {
-        title: "Hong Kong Observatory",
-        url: "https://www.hko.gov.hk/en/wxinfo/currwx/fnd.htm",
-        snippet: "9-day Weather Forecast",
-      },
-    ]);
-  });
-
-  it("maps DuckDuckGo region to Bing market hints when falling back", () => {
-    expect(ddgClientTesting.resolveBingRegionParams("us-en")).toEqual({
-      cc: "US",
-      setlang: "en-US",
-    });
-    expect(ddgClientTesting.resolveBingRegionParams("  ")).toEqual({});
-  });
 });

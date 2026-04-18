@@ -260,17 +260,19 @@ describe("sessions-search service", () => {
       maxHitsPerSession: 3,
     });
 
+    expect(result.disabled).toBe(false);
+    expect(result.warnings).toEqual([]);
     expect(result.results).toHaveLength(1);
     expect(result.results[0]).toMatchObject({
       sessionKey: "agent:main:other",
       title: "Fallback first user",
-      maxScore: expect.any(Number),
     });
     expect(result.results[0]?.hits).toEqual(
       expect.arrayContaining([
         expect.objectContaining({
           backend: "transcript-lexical",
-          citation: expect.stringContaining("sessions/session-2.jsonl"),
+          source: "transcript",
+          citation: "sessions/session-2.jsonl:3-3",
         }),
       ]),
     );

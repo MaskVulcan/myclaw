@@ -248,9 +248,6 @@ export async function runCronIsolatedAgentTurn(params: {
     forceNew: params.job.sessionTarget === "isolated",
   });
   const runSessionId = cronSession.sessionEntry.sessionId;
-  if (!cronSession.sessionEntry.sessionFile?.trim()) {
-    cronSession.sessionEntry.sessionFile = resolveSessionTranscriptPath(runSessionId, agentId);
-  }
   const runSessionKey = baseSessionKey.startsWith("cron:")
     ? `${agentSessionKey}:run:${runSessionId}`
     : agentSessionKey;
@@ -422,7 +419,7 @@ export async function runCronIsolatedAgentTurn(params: {
     sessionStore: cronSession.store,
     sessionKey: agentSessionKey,
     storePath: cronSession.storePath,
-    isNewSession: cronSession.isNewSession,
+    isNewSession: cronSession.isNewSession && params.job.sessionTarget !== "isolated",
   });
   const authProfileIdSource = cronSession.sessionEntry.authProfileOverrideSource;
 
@@ -432,12 +429,7 @@ export async function runCronIsolatedAgentTurn(params: {
   const runStartedAt = Date.now();
   let runEndedAt = runStartedAt;
   try {
-    const sessionFile =
-      cronSession.sessionEntry.sessionFile?.trim() ||
-      resolveSessionTranscriptPath(cronSession.sessionEntry.sessionId, agentId);
-    if (!cronSession.sessionEntry.sessionFile?.trim()) {
-      cronSession.sessionEntry.sessionFile = sessionFile;
-    }
+    const sessionFile = resolveSessionTranscriptPath(cronSession.sessionEntry.sessionId, agentId);
     const resolvedVerboseLevel =
       normalizeVerboseLevel(cronSession.sessionEntry.verboseLevel) ??
       normalizeVerboseLevel(agentCfg?.verboseDefault) ??

@@ -4,31 +4,15 @@ import { captureEnv } from "../test-utils/env.js";
 const readFileSyncMock = vi.hoisted(() => vi.fn());
 const readFileMock = vi.hoisted(() => vi.fn());
 
-vi.mock("node:fs", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("node:fs")>();
-  const defaultFs = actual.default ?? actual;
-  return {
-    ...actual,
-    default: {
-      ...defaultFs,
-      readFileSync: readFileSyncMock,
-    },
-    readFileSync: readFileSyncMock,
-  };
-});
+vi.mock("node:fs", () => ({
+  readFileSync: readFileSyncMock,
+}));
 
-vi.mock("node:fs/promises", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("node:fs/promises")>();
-  const defaultFs = actual.default ?? actual;
-  return {
-    ...actual,
-    default: {
-      ...defaultFs,
-      readFile: readFileMock,
-    },
+vi.mock("node:fs/promises", () => ({
+  default: {
     readFile: readFileMock,
-  };
-});
+  },
+}));
 
 let isWSLEnv: typeof import("./wsl.js").isWSLEnv;
 let isWSLSync: typeof import("./wsl.js").isWSLSync;

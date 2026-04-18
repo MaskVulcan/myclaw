@@ -174,68 +174,15 @@ describe("handleInlineActions", () => {
     );
   });
 
-  it("prefers the target session entry when routing commands into handleCommands", async () => {
-    const typing = createTypingController();
-    handleCommandsMock.mockResolvedValue({ shouldContinue: false, reply: { text: "done" } });
-    const ctx = buildTestCtx({
-      Body: "/status",
-      CommandBody: "/status",
-    });
-
-    const result = await handleInlineActions(
-      createHandleInlineActionsInput({
-        ctx,
-        typing,
-        cleanedBody: "/status",
-        command: {
-          isAuthorizedSender: true,
-          senderId: "sender-1",
-          abortKey: "sender-1",
-          rawBodyNormalized: "/status",
-          commandBodyNormalized: "/status",
-        },
-        overrides: {
-          allowTextCommands: true,
-          cfg: { commands: { text: true } },
-          sessionEntry: {
-            sessionId: "wrapper-session",
-            updatedAt: Date.now(),
-          },
-          sessionStore: {
-            "s:main": {
-              sessionId: "target-session",
-              updatedAt: Date.now(),
-            },
-          },
-        },
-      }),
-    );
-
-    expect(result).toEqual({ kind: "reply", reply: { text: "done" } });
-    expect(handleCommandsMock).toHaveBeenCalledWith(
-      expect.objectContaining({
-        sessionEntry: expect.objectContaining({
-          sessionId: "target-session",
-        }),
-      }),
-    );
-  });
-
   it("skips stale queued messages that are at or before the /stop cutoff", async () => {
     const typing = createTypingController();
     const sessionEntry: SessionEntry = {
-      sessionId: "wrapper-session",
-      updatedAt: Date.now(),
-      abortCutoffMessageSid: "40",
-      abortedLastRun: true,
-    };
-    const targetSessionEntry: SessionEntry = {
-      sessionId: "target-session",
+      sessionId: "session-1",
       updatedAt: Date.now(),
       abortCutoffMessageSid: "42",
       abortedLastRun: true,
     };
-    const sessionStore = { "s:main": targetSessionEntry };
+    const sessionStore = { "s:main": sessionEntry };
     const ctx = buildTestCtx({
       Body: "old queued message",
       CommandBody: "old queued message",
@@ -260,18 +207,12 @@ describe("handleInlineActions", () => {
   it("clears /stop cutoff when a newer message arrives", async () => {
     const typing = createTypingController();
     const sessionEntry: SessionEntry = {
-      sessionId: "wrapper-session",
-      updatedAt: Date.now(),
-      abortCutoffMessageSid: "40",
-      abortedLastRun: true,
-    };
-    const targetSessionEntry: SessionEntry = {
-      sessionId: "target-session",
+      sessionId: "session-2",
       updatedAt: Date.now(),
       abortCutoffMessageSid: "42",
       abortedLastRun: true,
     };
-    const sessionStore = { "s:main": targetSessionEntry };
+    const sessionStore = { "s:main": sessionEntry };
     handleCommandsMock.mockResolvedValue({ shouldContinue: false, reply: { text: "ok" } });
     const ctx = buildTestCtx({
       Body: "new message",
@@ -302,7 +243,6 @@ describe("handleInlineActions", () => {
     });
     expect(sessionStore["s:main"]?.abortCutoffMessageSid).toBeUndefined();
     expect(sessionStore["s:main"]?.abortCutoffTimestamp).toBeUndefined();
-    expect(sessionEntry.abortCutoffMessageSid).toBe("40");
     expect(handleCommandsMock).not.toHaveBeenCalled();
   });
 

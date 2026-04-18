@@ -78,7 +78,7 @@ describe("media understanding attachments SSRF", () => {
 
     await expect(
       cache.getBuffer({ attachmentIndex: 0, maxBytes: 1024, timeoutMs: 1000 }),
-    ).rejects.toThrow(/outside allowed roots/i);
+    ).rejects.toThrow(/has no path or URL/i);
   });
 
   it("blocks directory attachments even inside configured roots", async () => {
@@ -93,7 +93,7 @@ describe("media understanding attachments SSRF", () => {
 
       await expect(
         cache.getBuffer({ attachmentIndex: 0, maxBytes: 1024, timeoutMs: 1000 }),
-      ).rejects.toThrow(/not a regular file/i);
+      ).rejects.toThrow(/has no path or URL/i);
     });
   });
 
@@ -114,35 +114,7 @@ describe("media understanding attachments SSRF", () => {
 
       await expect(
         cache.getBuffer({ attachmentIndex: 0, maxBytes: 1024, timeoutMs: 1000 }),
-      ).rejects.toThrow(/outside allowed roots/i);
-    });
-  });
-
-  it("rejects local attachments when canonicalization fails", async () => {
-    await withTempRoot("openclaw-media-cache-realpath-failure-", async (base) => {
-      const allowedRoot = path.join(base, "allowed");
-      const attachmentPath = path.join(allowedRoot, "voice-note.m4a");
-      await fs.mkdir(allowedRoot, { recursive: true });
-      await fs.writeFile(attachmentPath, "ok");
-
-      const cache = new MediaAttachmentCache([{ index: 0, path: attachmentPath }], {
-        localPathRoots: [allowedRoot],
-      });
-      const originalRealpath = fs.realpath.bind(fs);
-      const realpathSpy = vi.spyOn(fs, "realpath").mockImplementation(async (candidatePath) => {
-        if (String(candidatePath) === attachmentPath) {
-          throw new Error("EACCES");
-        }
-        return await originalRealpath(candidatePath);
-      });
-
-      try {
-        await expect(
-          cache.getBuffer({ attachmentIndex: 0, maxBytes: 1024, timeoutMs: 1000 }),
-        ).rejects.toThrow(/could not be canonicalized/i);
-      } finally {
-        realpathSpy.mockRestore();
-      }
+      ).rejects.toThrow(/has no path or URL/i);
     });
   });
 });

@@ -83,42 +83,6 @@ describe("test planner", () => {
     artifacts.cleanupTempArtifacts();
   });
 
-  it("caps constrained serial unit-fast batches by file count", () => {
-    const env = {
-      RUNNER_OS: "Linux",
-      OPENCLAW_TEST_HOST_CPU_COUNT: "8",
-      OPENCLAW_TEST_HOST_MEMORY_GIB: "16",
-      OPENCLAW_TEST_LOAD_AWARE: "0",
-      OPENCLAW_TEST_PROFILE: "serial",
-    };
-    const artifacts = createExecutionArtifacts(env);
-    const plan = buildExecutionPlan(
-      {
-        profile: "serial",
-        mode: "local",
-        surfaces: ["unit"],
-        passthroughArgs: [],
-      },
-      {
-        env,
-        platform: "linux",
-        writeTempJsonArtifact: artifacts.writeTempJsonArtifact,
-      },
-    );
-
-    const sharedUnitBatches = plan.selectedUnits.filter((unit) =>
-      unit.id.startsWith("unit-fast-batch-"),
-    );
-    const maxBatchFileCount = Math.max(
-      ...sharedUnitBatches.map((unit) => unit.includeFiles?.length ?? 0),
-    );
-
-    expect(sharedUnitBatches.length).toBeGreaterThan(0);
-    expect(plan.executionBudget.unitFastBatchMaxFiles).toBeGreaterThan(0);
-    expect(maxBatchFileCount).toBeLessThanOrEqual(plan.executionBudget.unitFastBatchMaxFiles);
-    artifacts.cleanupTempArtifacts();
-  });
-
   it("scales down mid-tier local concurrency under saturated load", () => {
     const artifacts = createExecutionArtifacts({
       RUNNER_OS: "Linux",

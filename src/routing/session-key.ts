@@ -151,9 +151,6 @@ export function buildAgentPeerSessionKey(params: {
       peerId = linkedPeerId;
     }
     peerId = peerId.toLowerCase();
-    if (linkedPeerId && peerId) {
-      return `agent:${normalizeAgentId(params.agentId)}:direct:${peerId}`;
-    }
     if (dmScope === "per-account-channel-peer" && peerId) {
       const channel = (params.channel ?? "").trim().toLowerCase() || "unknown";
       const accountId = normalizeAccountId(params.accountId);

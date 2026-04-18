@@ -149,8 +149,6 @@ export type ConfigFileSnapshot = {
   resolved: OpenClawConfig;
   valid: boolean;
   config: OpenClawConfig;
-  sourceConfig?: OpenClawConfig;
-  runtimeConfig?: OpenClawConfig;
   hash?: string;
   issues: ConfigValidationIssue[];
   warnings: ConfigValidationIssue[];

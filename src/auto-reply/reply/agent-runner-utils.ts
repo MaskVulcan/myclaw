@@ -74,18 +74,6 @@ const FAST_PASS_SIMPLE_SCHEDULE_ACTION_RE =
 const FAST_PASS_SIMPLE_SCHEDULE_EVENT_RE =
   /(?:(?:今天|明天|后天|大后天|今晚|今早|本周|这周|下周|本月|这个月|下个月|\d{4}[-/年]\d{1,2}[-/月]\d{1,2}|周[一二三四五六日天]).{0,24}(?:开会|会议|见面|约会|提醒|行程|日程|安排|review|meeting|event))/i;
 
-const FAST_PASS_EXTERNAL_LOOKUP_EXPLICIT_RE =
-  /(?:(?:联网|上网|网上|在线|internet|online|web).{0,12}(?:搜|搜索|查|search|look\s*up|lookup|find|check)|(?:搜|搜索|查|search|look\s*up|lookup|find|check).{0,12}(?:联网|上网|网上|在线|internet|online|web))/i;
-
-const FAST_PASS_EXTERNAL_LOOKUP_WEATHER_RE =
-  /(?:天气|气温|温度|预报|降雨|下雨|暴雨|台风|空气质量|aqi|weather|forecast|temperature|rain|storm|air quality)/i;
-
-const FAST_PASS_EXTERNAL_LOOKUP_TOPIC_RE =
-  /(?:新闻|头条|热搜|热榜|汇率|油价|金价|股价|股票|行情|比分|赛果|战绩|票房|news|headline|headlines|exchange rate|fx|stock(?:\s+price)?|quote|score|scores|result|standings|box office)/i;
-
-const FAST_PASS_EXTERNAL_LOOKUP_HINT_RE =
-  /(?:搜(?:一下|下)?|搜索|查(?:一下|下)?|帮我查|看下|看看|最新|实时|最近|当前|今天|今日|明天|后天|未来|接下来|近期|现在|current|latest|recent|today|tomorrow|upcoming|real(?:-| )?time|look\s*up|lookup|search|find|check|\d+\s*(?:天|日|周|hours?|days?|weeks?))/i;
-
 function resolveStageModelRef(params: { rawModel: string | undefined; run: FollowupRun["run"] }): {
   provider: string;
   model: string;
@@ -183,19 +171,6 @@ function prefersFastPassSkillPrompt(normalized: string): boolean {
   return isFastPassPreferredFileTask(normalized) || isFastPassPreferredScheduleTask(normalized);
 }
 
-function isFastPassExternalLookupTask(normalized: string): boolean {
-  if (FAST_PASS_EXTERNAL_LOOKUP_EXPLICIT_RE.test(normalized)) {
-    return true;
-  }
-  if (FAST_PASS_EXTERNAL_LOOKUP_WEATHER_RE.test(normalized)) {
-    return FAST_PASS_EXTERNAL_LOOKUP_HINT_RE.test(normalized) || normalized.length <= 24;
-  }
-  return (
-    FAST_PASS_EXTERNAL_LOOKUP_TOPIC_RE.test(normalized) &&
-    FAST_PASS_EXTERNAL_LOOKUP_HINT_RE.test(normalized)
-  );
-}
-
 function isWeixinDirectSessionContext(sessionCtx?: TemplateContext): boolean {
   const channels = [sessionCtx?.Provider, sessionCtx?.Surface, sessionCtx?.OriginatingChannel]
     .map((value) => value?.trim().toLowerCase())
@@ -233,9 +208,6 @@ function resolveFastPassBypassReason(params: {
   }
   if (preferredDirectTask) {
     return undefined;
-  }
-  if (isFastPassExternalLookupTask(normalized)) {
-    return "external_lookup";
   }
   if (raw.split(/\r?\n/).filter((line) => line.trim().length > 0).length > 1) {
     return "multiline";
@@ -284,7 +256,7 @@ export function resolveMultiStageRoutingPlan(params: {
   const prefersDirectSkillHandling = prefersFastPassSkillPrompt(normalizedSourceText);
   const fastPassSkillsPromptMode =
     routing.fastPass?.skillsPromptMode ??
-    (keepWeixinSkillsInjected ? "compact" : prefersDirectSkillHandling ? "auto" : "off");
+    (keepWeixinSkillsInjected || prefersDirectSkillHandling ? "compact" : "off");
 
   return {
     escalationMarker: MULTI_STAGE_ESCALATION_MARKER,

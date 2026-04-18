@@ -44,9 +44,9 @@ OpenClaw 为 browser、canvas、nodes 和 cron 暴露**一流的智能体工具*
 配置文件：
 
 - `minimal`：仅 `session_status`
-- `coding`：`group:fs`、`group:runtime`、`group:sessions`、`group:memory`、`image`（默认）
+- `coding`：`group:fs`、`group:runtime`、`group:sessions`、`group:memory`、`image`
 - `messaging`：`group:messaging`、`sessions_list`、`sessions_history`、`sessions_send`、`session_status`
-- `full`：无限制
+- `full`：无限制（与未设置相同）
 
 示例（默认仅消息，同时允许 Slack + Discord 工具）：
 

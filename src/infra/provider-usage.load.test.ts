@@ -12,13 +12,9 @@ type ProviderAuth = ProviderUsageAuth<typeof loadProviderUsageSummary>;
 
 const resolveProviderUsageSnapshotWithPlugin = vi.hoisted(() => vi.fn(async () => null));
 
-vi.mock("../plugins/provider-runtime.js", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../plugins/provider-runtime.js")>();
-  return {
-    ...actual,
-    resolveProviderUsageSnapshotWithPlugin,
-  };
-});
+vi.mock("../plugins/provider-runtime.js", () => ({
+  resolveProviderUsageSnapshotWithPlugin,
+}));
 
 describe("provider-usage.load", () => {
   beforeEach(() => {

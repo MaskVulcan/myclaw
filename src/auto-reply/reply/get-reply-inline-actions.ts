@@ -287,9 +287,8 @@ export async function handleInlineActions(params: {
   };
 
   const isStopLikeInbound = isAbortRequestText(command.rawBodyNormalized);
-  const targetSessionEntry = sessionStore?.[sessionKey] ?? sessionEntry;
-  if (!isStopLikeInbound && targetSessionEntry) {
-    const cutoff = readAbortCutoffFromSessionEntry(targetSessionEntry);
+  if (!isStopLikeInbound && sessionEntry) {
+    const cutoff = readAbortCutoffFromSessionEntry(sessionEntry);
     const incoming = resolveAbortCutoffFromContext(ctx);
     const shouldSkip = cutoff
       ? shouldSkipMessageByAbortCutoff({
@@ -307,7 +306,7 @@ export async function handleInlineActions(params: {
       await (
         await import("./abort-cutoff.runtime.js")
       ).clearAbortCutoffInSessionRuntime({
-        sessionEntry: targetSessionEntry,
+        sessionEntry,
         sessionStore,
         sessionKey,
         storePath,
@@ -340,9 +339,9 @@ export async function handleInlineActions(params: {
     const inlineStatusReply = await buildStatusReply({
       cfg,
       command,
-      sessionEntry: targetSessionEntry,
+      sessionEntry,
       sessionKey,
-      parentSessionKey: targetSessionEntry?.parentSessionKey ?? ctx.ParentSessionKey,
+      parentSessionKey: ctx.ParentSessionKey,
       sessionScope,
       provider,
       model,
@@ -377,7 +376,7 @@ export async function handleInlineActions(params: {
         allowed: elevatedAllowed,
         failures: elevatedFailures,
       },
-      sessionEntry: targetSessionEntry,
+      sessionEntry,
       previousSessionEntry,
       sessionStore,
       sessionKey,
@@ -438,7 +437,7 @@ export async function handleInlineActions(params: {
   }
 
   let abortedLastRun = initialAbortedLastRun;
-  if (!targetSessionEntry && command.abortKey) {
+  if (!sessionEntry && command.abortKey) {
     abortedLastRun = getAbortMemory(command.abortKey) ?? false;
   }
 

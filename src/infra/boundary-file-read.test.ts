@@ -5,22 +5,14 @@ const resolveBoundaryPathSyncMock = vi.hoisted(() => vi.fn());
 const resolveBoundaryPathMock = vi.hoisted(() => vi.fn());
 const openVerifiedFileSyncMock = vi.hoisted(() => vi.fn());
 
-vi.mock("./boundary-path.js", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("./boundary-path.js")>();
-  return {
-    ...actual,
-    resolveBoundaryPathSync: (...args: unknown[]) => resolveBoundaryPathSyncMock(...args),
-    resolveBoundaryPath: (...args: unknown[]) => resolveBoundaryPathMock(...args),
-  };
-});
+vi.mock("./boundary-path.js", () => ({
+  resolveBoundaryPathSync: (...args: unknown[]) => resolveBoundaryPathSyncMock(...args),
+  resolveBoundaryPath: (...args: unknown[]) => resolveBoundaryPathMock(...args),
+}));
 
-vi.mock("./safe-open-sync.js", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("./safe-open-sync.js")>();
-  return {
-    ...actual,
-    openVerifiedFileSync: (...args: unknown[]) => openVerifiedFileSyncMock(...args),
-  };
-});
+vi.mock("./safe-open-sync.js", () => ({
+  openVerifiedFileSync: (...args: unknown[]) => openVerifiedFileSyncMock(...args),
+}));
 
 let canUseBoundaryFileOpen: typeof import("./boundary-file-read.js").canUseBoundaryFileOpen;
 let matchBoundaryFileOpenFailure: typeof import("./boundary-file-read.js").matchBoundaryFileOpenFailure;

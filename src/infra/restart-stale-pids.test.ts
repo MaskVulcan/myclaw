@@ -10,43 +10,25 @@ const mockSpawnSync = vi.hoisted(() => vi.fn());
 const mockResolveGatewayPort = vi.hoisted(() => vi.fn(() => 18789));
 const mockRestartWarn = vi.hoisted(() => vi.fn());
 
-function createMockLogger() {
-  return {
-    isEnabled: () => true,
-    trace: vi.fn(),
-    debug: vi.fn(),
-    info: vi.fn(),
-    warn: (...args: unknown[]) => mockRestartWarn(...args),
-    error: vi.fn(),
-    fatal: vi.fn(),
-    raw: vi.fn(),
-    child: vi.fn(() => createMockLogger()),
-  };
-}
+vi.mock("node:child_process", () => ({
+  spawnSync: (...args: unknown[]) => mockSpawnSync(...args),
+  execFileSync: vi.fn(),
+}));
 
-vi.mock("node:child_process", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("node:child_process")>();
-  return {
-    ...actual,
-    spawnSync: (...args: unknown[]) => mockSpawnSync(...args),
-    execFileSync: vi.fn(),
-  };
-});
-
-vi.mock("../config/paths.js", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../config/paths.js")>();
-  return {
-    ...actual,
-    resolveGatewayPort: () => mockResolveGatewayPort(),
-  };
-});
+vi.mock("../config/paths.js", () => ({
+  resolveGatewayPort: () => mockResolveGatewayPort(),
+}));
 
 vi.mock("./ports-lsof.js", () => ({
   resolveLsofCommandSync: vi.fn(() => "lsof"),
 }));
 
 vi.mock("../logging/subsystem.js", () => ({
-  createSubsystemLogger: vi.fn(() => createMockLogger()),
+  createSubsystemLogger: vi.fn(() => ({
+    warn: (...args: unknown[]) => mockRestartWarn(...args),
+    info: vi.fn(),
+    error: vi.fn(),
+  })),
 }));
 
 import { resolveLsofCommandSync } from "./ports-lsof.js";

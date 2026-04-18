@@ -16,7 +16,9 @@ async function makeTempDir(): Promise<string> {
 }
 
 afterEach(async () => {
-  await Promise.all(tempDirs.splice(0).map(async (dir) => await fs.rm(dir, { recursive: true, force: true })));
+  await Promise.all(
+    tempDirs.splice(0).map(async (dir) => await fs.rm(dir, { recursive: true, force: true })),
+  );
 });
 
 describe("parsePromptContextReferences", () => {
@@ -63,34 +65,32 @@ describe("preprocessPromptContextReferences", () => {
 
   it("injects git staged and working tree diffs", async () => {
     const workspaceDir = await makeTempDir();
+    const commandRunner = async (argv: string[]) => {
+      if (argv.join(" ") === "git diff") {
+        return {
+          code: 0,
+          stdout: "diff --git a/demo.txt b/demo.txt\n+three\n",
+          stderr: "",
+          termination: "exit" as const,
+        };
+      }
+      if (argv.join(" ") === "git diff --staged") {
+        return {
+          code: 0,
+          stdout: "diff --git a/demo.txt b/demo.txt\n+two\n",
+          stderr: "",
+          termination: "exit" as const,
+        };
+      }
+      throw new Error(`unexpected command: ${argv.join(" ")}`);
+    };
 
     const result = await preprocessPromptContextReferences({
       prompt: "Review @staged and @diff",
       cwd: workspaceDir,
       allowedRoot: workspaceDir,
       tokenBudget: 4096,
-      commandRunner: async (argv) => {
-        if (argv[0] !== "git") {
-          throw new Error("unexpected command");
-        }
-        if (argv[1] === "diff" && argv[2] === "--staged") {
-          return {
-            code: 0,
-            stdout: "diff --git a/demo.txt b/demo.txt\n@@\n+two\n",
-            stderr: "",
-            termination: "exit",
-          };
-        }
-        if (argv[1] === "diff") {
-          return {
-            code: 0,
-            stdout: "diff --git a/demo.txt b/demo.txt\n@@\n+three\n",
-            stderr: "",
-            termination: "exit",
-          };
-        }
-        throw new Error(`unexpected git argv: ${argv.join(" ")}`);
-      },
+      commandRunner,
     });
 
     expect(result.blocked).toBe(false);

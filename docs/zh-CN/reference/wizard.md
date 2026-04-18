@@ -213,7 +213,7 @@ Gateway 网关通过 RPC 暴露向导流程（`wizard.start`、`wizard.next`、`
 
 - `agents.defaults.workspace`
 - `agents.defaults.model` / `models.providers`（如果选择了 Minimax）
-- `tools.profile`（运行时在未设置时默认为 `"coding"`；本地新手引导也会写入该值，除非已存在显式配置文件）
+- `tools.profile`（本地新手引导在未设置时默认为 `"coding"`；已有的显式值会被保留）
 - `gateway.*`（mode、bind、auth、tailscale）
 - `session.dmScope`（行为细节： [CLI 设置参考](/start/wizard-cli-reference#outputs-and-internals)）
 - `channels.telegram.botToken`、`channels.discord.token`、`channels.signal.*`、`channels.imessage.*`

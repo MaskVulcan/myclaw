@@ -157,8 +157,6 @@ export type ToolLoopDetectionConfig = {
   historySize?: number;
   /** Warning threshold before a warning-only loop classification (default: 10). */
   warningThreshold?: number;
-  /** Block repeated calls to the same unavailable tool after this many misses (default: 10). */
-  unknownToolThreshold?: number;
   /** Critical threshold for blocking repetitive loops (default: 20). */
   criticalThreshold?: number;
   /** Global no-progress breaker threshold (default: 30). */
@@ -575,6 +573,11 @@ export type ToolsConfig = {
     enabled?: boolean;
     /** Allowlist of agent ids or patterns (implementation-defined). */
     allow?: string[];
+  };
+  /** Experimental built-in tool flags. */
+  experimental?: {
+    /** Enable or disable the structured update_plan tool. */
+    planTool?: boolean;
   };
   /**
    * Session tool visibility controls which sessions can be targeted by session tools

@@ -40,14 +40,10 @@ const resolveProviderCapabilitiesWithPluginMock = vi.fn((params: { provider: str
   }
 });
 
-vi.mock("../plugins/provider-runtime.js", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../plugins/provider-runtime.js")>();
-  return {
-    ...actual,
-    resolveProviderCapabilitiesWithPlugin: (params: { provider: string }) =>
-      resolveProviderCapabilitiesWithPluginMock(params),
-  };
-});
+vi.mock("../plugins/provider-runtime.js", () => ({
+  resolveProviderCapabilitiesWithPlugin: (params: { provider: string }) =>
+    resolveProviderCapabilitiesWithPluginMock(params),
+}));
 
 let isAnthropicProviderFamily: typeof import("./provider-capabilities.js").isAnthropicProviderFamily;
 let isOpenAiProviderFamily: typeof import("./provider-capabilities.js").isOpenAiProviderFamily;

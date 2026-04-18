@@ -7,12 +7,7 @@ vi.mock("node:crypto", async () => {
   const actual = await vi.importActual<typeof import("node:crypto")>("node:crypto");
   return {
     ...actual,
-    randomBytes: (...args: unknown[]) => {
-      const mocked = randomBytesMock(...args);
-      return mocked === undefined
-        ? actual.randomBytes(...(args as Parameters<typeof actual.randomBytes>))
-        : mocked;
-    },
+    randomBytes: (...args: unknown[]) => randomBytesMock(...args),
   };
 });
 

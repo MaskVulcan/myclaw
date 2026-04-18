@@ -223,11 +223,6 @@ describe("resolveSubagentToolPolicy depth awareness", () => {
 });
 
 describe("resolveEffectiveToolPolicy", () => {
-  it("defaults to the coding profile when no tool profile is configured", () => {
-    const result = resolveEffectiveToolPolicy({ config: {} as OpenClawConfig });
-    expect(result.profile).toBe("coding");
-  });
-
   it("implicitly re-exposes exec and process when tools.exec is configured", () => {
     const cfg = {
       tools: {

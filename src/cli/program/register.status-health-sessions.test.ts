@@ -5,9 +5,9 @@ import { createCliRuntimeCapture } from "../test-runtime-capture.js";
 const statusCommand = vi.fn();
 const healthCommand = vi.fn();
 const sessionsCommand = vi.fn();
+const sessionsSearchCommand = vi.fn();
 const sessionsSummaryCommand = vi.fn();
 const sessionsCleanupCommand = vi.fn();
-const sessionsSearchCommand = vi.fn();
 const setVerbose = vi.fn();
 
 const { defaultRuntime: runtime, resetRuntimeCapture } = createCliRuntimeCapture();
@@ -24,16 +24,16 @@ vi.mock("../../commands/sessions.js", () => ({
   sessionsCommand,
 }));
 
+vi.mock("../../commands/sessions-search.js", () => ({
+  sessionsSearchCommand,
+}));
+
 vi.mock("../../commands/sessions-summary.js", () => ({
   sessionsSummaryCommand,
 }));
 
 vi.mock("../../commands/sessions-cleanup.js", () => ({
   sessionsCleanupCommand,
-}));
-
-vi.mock("../../commands/sessions-search.js", () => ({
-  sessionsSearchCommand,
 }));
 
 vi.mock("../../globals.js", () => ({
@@ -64,9 +64,9 @@ describe("registerStatusHealthSessionsCommands", () => {
     statusCommand.mockResolvedValue(undefined);
     healthCommand.mockResolvedValue(undefined);
     sessionsCommand.mockResolvedValue(undefined);
+    sessionsSearchCommand.mockResolvedValue(undefined);
     sessionsSummaryCommand.mockResolvedValue(undefined);
     sessionsCleanupCommand.mockResolvedValue(undefined);
-    sessionsSearchCommand.mockResolvedValue(undefined);
   });
 
   it("runs status command with timeout and debug-derived verbose", async () => {
@@ -197,6 +197,34 @@ describe("registerStatusHealthSessionsCommands", () => {
     );
   });
 
+  it("runs sessions search subcommand with forwarded options", async () => {
+    await runCli([
+      "sessions",
+      "--json",
+      "--all-agents",
+      "search",
+      "roadmap",
+      "--max-results",
+      "3",
+      "--max-hits-per-session",
+      "1",
+      "--min-score",
+      "0.4",
+    ]);
+
+    expect(sessionsSearchCommand).toHaveBeenCalledWith(
+      expect.objectContaining({
+        query: "roadmap",
+        allAgents: true,
+        maxResults: "3",
+        maxHitsPerSession: "1",
+        minScore: "0.4",
+        json: true,
+      }),
+      runtime,
+    );
+  });
+
   it("runs sessions cleanup subcommand with forwarded options", async () => {
     await runCli([
       "sessions",
@@ -220,34 +248,6 @@ describe("registerStatusHealthSessionsCommands", () => {
         enforce: true,
         fixMissing: true,
         activeKey: "agent:main:main",
-        json: true,
-      }),
-      runtime,
-    );
-  });
-
-  it("runs sessions search subcommand with forwarded options", async () => {
-    await runCli([
-      "sessions",
-      "--all-agents",
-      "search",
-      "roadmap",
-      "--max-results",
-      "3",
-      "--max-hits-per-session",
-      "1",
-      "--min-score",
-      "0.4",
-      "--json",
-    ]);
-
-    expect(sessionsSearchCommand).toHaveBeenCalledWith(
-      expect.objectContaining({
-        query: "roadmap",
-        allAgents: true,
-        maxResults: "3",
-        maxHitsPerSession: "1",
-        minScore: "0.4",
         json: true,
       }),
       runtime,

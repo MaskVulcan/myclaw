@@ -348,7 +348,7 @@ describe("directive behavior", () => {
       expect(call?.bashElevated).toEqual({
         enabled: true,
         allowed: true,
-        defaultLevel: "off",
+        defaultLevel: "on",
       });
     });
   });

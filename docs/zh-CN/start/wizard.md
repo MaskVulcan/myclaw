@@ -58,7 +58,7 @@ CLI 新手引导包含一个 web search 步骤，你可以选择一个提供商
     - 默认工作区（或现有工作区）
     - Gateway 网关端口 **18789**
     - Gateway 网关认证 **Token**（即使在 loopback 上也会自动生成）
-    - 运行时默认工具策略：未设置时使用 `tools.profile: "coding"`；本地新手引导也会为新的本地设置写入该值，除非你已经选择了显式配置文件
+    - 新本地设置的默认工具策略：`tools.profile: "coding"`（会保留现有显式配置文件）
     - 私信隔离默认值：本地新手引导会在未设置时写入 `session.dmScope: "per-channel-peer"`。详情见：[CLI 设置参考](/start/wizard-cli-reference#outputs-and-internals)
     - Tailscale 暴露 **关闭**
     - Telegram + WhatsApp 私信默认使用 **allowlist**（系统会提示你输入电话号码）

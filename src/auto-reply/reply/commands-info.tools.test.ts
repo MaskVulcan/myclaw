@@ -177,40 +177,6 @@ describe("handleToolsCommand", () => {
     expect(resolveToolsMock).toHaveBeenCalledWith(expect.objectContaining({ groupId: undefined }));
   });
 
-  it("prefers target-session group metadata over the caller session entry", async () => {
-    const { buildCommandTestParams, handleToolsCommand, resolveToolsMock } =
-      await loadToolsHarness();
-    const params = buildCommandTestParams("/tools", buildConfig(), undefined, {
-      workspaceDir: "/tmp",
-    });
-    params.sessionEntry = {
-      sessionId: "source-session",
-      updatedAt: Date.now(),
-      groupId: "source-group",
-      groupChannel: "source-channel",
-      space: "source-space",
-    };
-    params.sessionStore = {
-      [params.sessionKey]: {
-        sessionId: "target-session",
-        updatedAt: Date.now(),
-        groupId: "target-group",
-        groupChannel: "target-channel",
-        space: "target-space",
-      },
-    };
-
-    await handleToolsCommand(params, true);
-
-    expect(resolveToolsMock).toHaveBeenCalledWith(
-      expect.objectContaining({
-        groupId: "target-group",
-        groupChannel: "target-channel",
-        groupSpace: "target-space",
-      }),
-    );
-  });
-
   it("renders the detailed tool list in verbose mode", async () => {
     const { buildCommandTestParams, handleToolsCommand } = await loadToolsHarness();
     const result = await handleToolsCommand(

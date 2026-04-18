@@ -1,13 +1,13 @@
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { extractReadableContent, htmlToMarkdown } from "../../tools/web-fetch-utils.js";
-import { readResponseText } from "../../tools/web-shared.js";
 import { expandHomePrefix } from "../../../infra/home-dir.js";
 import { fetchWithSsrFGuard } from "../../../infra/net/fetch-guard.js";
 import { runCommandWithTimeout } from "../../../process/exec.js";
 import { isPathInside, isPathInsideWithRealpath } from "../../../security/scan-paths.js";
 import { estimateStringChars, estimateTokensFromChars } from "../../../utils/cjk-chars.js";
+import { extractReadableContent, htmlToMarkdown } from "../../tools/web-fetch-utils.js";
+import { readResponseText } from "../../tools/web-shared.js";
 
 const QUOTED_REFERENCE_VALUE = "(?:`[^`\\n]+`|\"[^\"\\n]+\"|'[^'\\n]+')";
 const REFERENCE_PATTERN = new RegExp(
@@ -78,12 +78,10 @@ type FileContentResult = {
   truncated: boolean;
 };
 
-type PromptContextCommandResult = {
-  code: number | null;
-  stdout: string;
-  stderr: string;
-  termination: "exit" | "timeout" | "no-output-timeout" | "signal";
-};
+type CommandRunner = (
+  argv: string[],
+  options: { cwd: string; timeoutMs: number },
+) => Promise<Awaited<ReturnType<typeof runCommandWithTimeout>>>;
 
 function estimateTextTokens(text: string): number {
   return estimateTokensFromChars(estimateStringChars(text));
@@ -93,16 +91,13 @@ function truncate(value: string, maxChars: number): string {
   if (value.length <= maxChars) {
     return value;
   }
-  return `${value.slice(0, Math.max(1, maxChars - 1)).trimEnd()}...`;
+  return `${value.slice(0, Math.max(1, maxChars - 1)).trimEnd()}…`;
 }
 
 function stripTrailingPunctuation(value: string): string {
   let stripped = value.trimEnd();
   stripped = stripped.replace(
-    new RegExp(
-      `[${TRAILING_PUNCTUATION.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}]+$`,
-      "u",
-    ),
+    new RegExp(`[${TRAILING_PUNCTUATION.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}]+$`, "u"),
     "",
   );
   while (stripped.endsWith(")") || stripped.endsWith("]") || stripped.endsWith("}")) {
@@ -158,9 +153,7 @@ function parseFileReferenceValue(value: string): {
   const rangeMatch = value.match(/^(?<path>.+?):(?<start>\d+)(?:-(?<end>\d+))?$/u);
   if (rangeMatch?.groups?.path && rangeMatch.groups.start) {
     const lineStart = Number.parseInt(rangeMatch.groups.start, 10);
-    const lineEnd = rangeMatch.groups.end
-      ? Number.parseInt(rangeMatch.groups.end, 10)
-      : lineStart;
+    const lineEnd = rangeMatch.groups.end ? Number.parseInt(rangeMatch.groups.end, 10) : lineStart;
     return {
       target: stripReferenceWrappers(rangeMatch.groups.path),
       lineStart,
@@ -238,17 +231,6 @@ function removeReferenceTokens(prompt: string, references: PromptContextReferenc
     .trim();
 }
 
-function formatReferenceLabel(reference: PromptContextReference): string {
-  if (reference.kind === "file" && reference.lineStart) {
-    const lineEnd = reference.lineEnd ?? reference.lineStart;
-    if (lineEnd === reference.lineStart) {
-      return `${reference.target}:${reference.lineStart}`;
-    }
-    return `${reference.target}:${reference.lineStart}-${lineEnd}`;
-  }
-  return reference.target;
-}
-
 function buildAttachedContextBlock(label: string, body: string, language?: string): string {
   const tokens = estimateTextTokens(body);
   if (language) {
@@ -291,22 +273,19 @@ async function resolveReferencePath(params: {
   target: string;
   allowedRoot?: string;
 }): Promise<string> {
-  const resolvedCwd = path.resolve(expandHomePrefix(params.cwd));
-  const resolvedAllowedRoot = params.allowedRoot
-    ? path.resolve(expandHomePrefix(params.allowedRoot))
-    : undefined;
-  const expanded = expandHomePrefix(params.target);
+  const trimmedTarget = params.target.trim();
+  const expanded = trimmedTarget.startsWith("~") ? expandHomePrefix(trimmedTarget) : trimmedTarget;
   const resolved = path.isAbsolute(expanded)
     ? path.resolve(expanded)
-    : path.resolve(resolvedCwd, expanded);
-  if (resolvedAllowedRoot && !isPathInside(resolvedAllowedRoot, resolved)) {
+    : path.resolve(params.cwd, expanded);
+  if (params.allowedRoot && !isPathInside(params.allowedRoot, resolved)) {
     throw new Error("path is outside the allowed workspace");
   }
   try {
     await fs.access(resolved);
     if (
-      resolvedAllowedRoot &&
-      !isPathInsideWithRealpath(resolvedAllowedRoot, resolved, { requireRealpath: true })
+      params.allowedRoot &&
+      !isPathInsideWithRealpath(params.allowedRoot, resolved, { requireRealpath: true })
     ) {
       throw new Error("path escapes the allowed workspace");
     }
@@ -318,11 +297,33 @@ async function resolveReferencePath(params: {
   return resolved;
 }
 
+function formatReferenceDisplayTarget(reference: PromptContextReference): string {
+  switch (reference.kind) {
+    case "file": {
+      const lineRange =
+        reference.lineStart && reference.lineEnd && reference.lineEnd !== reference.lineStart
+          ? `:${reference.lineStart}-${reference.lineEnd}`
+          : reference.lineStart
+            ? `:${reference.lineStart}`
+            : "";
+      return `${reference.target}${lineRange}`;
+    }
+    case "folder":
+    case "git":
+    case "url":
+      return reference.target;
+    case "diff":
+      return "git diff";
+    case "staged":
+      return "git diff --staged";
+    default:
+      return reference.target;
+  }
+}
+
 function ensureReferencePathAllowed(resolvedPath: string): void {
   const homeDir = path.resolve(os.homedir());
-  const blockedExact = new Set(
-    SENSITIVE_HOME_FILES.map((entry) => path.resolve(homeDir, entry)),
-  );
+  const blockedExact = new Set(SENSITIVE_HOME_FILES.map((entry) => path.resolve(homeDir, entry)));
   if (blockedExact.has(resolvedPath)) {
     throw new Error("path is a sensitive credential file and cannot be attached");
   }
@@ -345,7 +346,10 @@ async function isBinaryFile(filePath: string): Promise<boolean> {
   }
 }
 
-async function readFileTextWithLimit(filePath: string, maxBytes: number): Promise<FileContentResult> {
+async function readFileTextWithLimit(
+  filePath: string,
+  maxBytes: number,
+): Promise<FileContentResult> {
   const handle = await fs.open(filePath, "r");
   try {
     const stat = await handle.stat();
@@ -361,11 +365,7 @@ async function readFileTextWithLimit(filePath: string, maxBytes: number): Promis
   }
 }
 
-function sliceFileLines(params: {
-  text: string;
-  lineStart?: number;
-  lineEnd?: number;
-}): string {
+function sliceFileLines(params: { text: string; lineStart?: number; lineEnd?: number }): string {
   if (!params.lineStart) {
     return params.text;
   }
@@ -409,7 +409,7 @@ async function expandFileReference(params: {
   const language = resolveCodeFenceLanguage(resolvedPath);
   return {
     attachment: buildAttachedContextBlock(
-      `FILE ${formatReferenceLabel(params.reference)}`,
+      `📄 ${formatReferenceDisplayTarget(params.reference)}`,
       text,
       language,
     ),
@@ -430,7 +430,9 @@ async function buildFolderListing(dirPath: string, limit: number): Promise<strin
     const sorted = entries
       .filter(
         (entry) =>
-          !entry.name.startsWith(".") && entry.name !== "node_modules" && entry.name !== "__pycache__",
+          !entry.name.startsWith(".") &&
+          entry.name !== "node_modules" &&
+          entry.name !== "__pycache__",
       )
       .toSorted((a, b) => a.name.localeCompare(b.name));
     for (const entry of sorted) {
@@ -477,7 +479,7 @@ async function expandFolderReference(params: {
   const listing = await buildFolderListing(resolvedPath, DEFAULT_FOLDER_ENTRY_LIMIT);
   return {
     attachment: buildAttachedContextBlock(
-      `FOLDER ${formatReferenceLabel(params.reference)}`,
+      `📁 ${formatReferenceDisplayTarget(params.reference)}`,
       listing,
     ),
   };
@@ -488,12 +490,11 @@ async function expandGitReference(params: {
   cwd: string;
   args: string[];
   label: string;
-  commandRunner?: (
-    argv: string[],
-    options: { cwd: string; timeoutMs: number },
-  ) => Promise<PromptContextCommandResult>;
+  commandRunner?: CommandRunner;
 }): Promise<{ warning?: string; attachment?: string }> {
-  const result = await (params.commandRunner ?? runCommandWithTimeout)(["git", ...params.args], {
+  const commandRunner =
+    params.commandRunner ?? (async (argv, options) => await runCommandWithTimeout(argv, options));
+  const result = await commandRunner(["git", ...params.args], {
     cwd: params.cwd,
     timeoutMs: DEFAULT_GIT_TIMEOUT_MS,
   });
@@ -506,7 +507,7 @@ async function expandGitReference(params: {
   }
   const output = result.stdout.trim() || "(no output)";
   return {
-    attachment: buildAttachedContextBlock(`GIT ${params.label}`, output, "diff"),
+    attachment: buildAttachedContextBlock(`🧾 ${params.label}`, output, "diff"),
   };
 }
 
@@ -557,7 +558,10 @@ async function expandUrlReference(params: {
     return { warning: `${params.reference.raw}: no content extracted` };
   }
   return {
-    attachment: buildAttachedContextBlock(`URL ${formatReferenceLabel(params.reference)}`, text),
+    attachment: buildAttachedContextBlock(
+      `🌐 ${formatReferenceDisplayTarget(params.reference)}`,
+      text,
+    ),
   };
 }
 
@@ -566,10 +570,7 @@ async function expandReference(params: {
   cwd: string;
   allowedRoot?: string;
   urlFetcher?: (url: string) => Promise<string> | string;
-  commandRunner?: (
-    argv: string[],
-    options: { cwd: string; timeoutMs: number },
-  ) => Promise<PromptContextCommandResult>;
+  commandRunner?: CommandRunner;
 }): Promise<{ warning?: string; attachment?: string }> {
   try {
     switch (params.reference.kind) {
@@ -627,10 +628,7 @@ export async function preprocessPromptContextReferences(params: {
   allowedRoot?: string;
   tokenBudget?: number;
   urlFetcher?: (url: string) => Promise<string> | string;
-  commandRunner?: (
-    argv: string[],
-    options: { cwd: string; timeoutMs: number },
-  ) => Promise<PromptContextCommandResult>;
+  commandRunner?: CommandRunner;
 }): Promise<PromptContextReferenceResult> {
   const references = parsePromptContextReferences(params.prompt);
   if (references.length === 0) {
@@ -668,7 +666,9 @@ export async function preprocessPromptContextReferences(params: {
 
   const strippedPrompt = removeReferenceTokens(params.prompt, references);
   const tokenBudget =
-    typeof params.tokenBudget === "number" && Number.isFinite(params.tokenBudget) && params.tokenBudget > 0
+    typeof params.tokenBudget === "number" &&
+    Number.isFinite(params.tokenBudget) &&
+    params.tokenBudget > 0
       ? params.tokenBudget
       : undefined;
   if (tokenBudget) {
