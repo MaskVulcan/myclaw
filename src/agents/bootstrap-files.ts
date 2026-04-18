@@ -1,5 +1,9 @@
 import fs from "node:fs/promises";
 import type { OpenClawConfig } from "../config/config.js";
+import {
+  initializeMemoryLifecycle,
+  resolveMemoryPrefetchContextFiles,
+} from "../plugins/memory-state.js";
 import { getOrLoadBootstrapFiles } from "./bootstrap-cache.js";
 import { applyBootstrapHookOverrides } from "./bootstrap-hooks.js";
 import type { EmbeddedContextFile } from "./pi-embedded-helpers.js";
@@ -19,6 +23,7 @@ import {
 export type BootstrapContextMode = "full" | "lightweight";
 export type BootstrapContextRunKind = "default" | "heartbeat" | "cron";
 const ESTABLISHED_SESSION_TAIL_BYTES = 64 * 1024;
+const DEFAULT_MEMORY_PREFETCH_MAX_CHARS = 2_400;
 
 async function shouldSuppressBootstrapForSession(sessionFile?: string): Promise<boolean> {
   const filePath = sessionFile?.trim();
@@ -158,6 +163,7 @@ export async function resolveBootstrapContextForRun(params: {
   sessionId?: string;
   sessionFile?: string;
   agentId?: string;
+  activeProjectId?: string;
   warn?: (message: string) => void;
   contextMode?: BootstrapContextMode;
   runKind?: BootstrapContextRunKind;
@@ -171,5 +177,53 @@ export async function resolveBootstrapContextForRun(params: {
     totalMaxChars: resolveBootstrapTotalMaxChars(params.config),
     warn: params.warn,
   });
-  return { bootstrapFiles, contextFiles };
+  if (params.contextMode === "lightweight") {
+    return { bootstrapFiles, contextFiles };
+  }
+
+  try {
+    await initializeMemoryLifecycle({
+      cfg: params.config,
+      agentId: params.agentId,
+      workspaceDir: params.workspaceDir,
+      sessionId: params.sessionId,
+      sessionKey: params.sessionKey,
+      activeProjectId: params.activeProjectId,
+      reason: "bootstrap",
+    });
+  } catch (error) {
+    params.warn?.(
+      `memory initialize failed: ${error instanceof Error ? error.message : String(error)}`,
+    );
+  }
+
+  const bootstrapTotalMaxChars = resolveBootstrapTotalMaxChars(params.config);
+  const consumedChars = contextFiles.reduce((sum, file) => sum + file.content.length, 0);
+  const remainingChars = Math.max(0, bootstrapTotalMaxChars - consumedChars);
+  if (remainingChars < 200) {
+    return { bootstrapFiles, contextFiles };
+  }
+
+  try {
+    const prefetchedContextFiles = await resolveMemoryPrefetchContextFiles({
+      cfg: params.config,
+      agentId: params.agentId,
+      workspaceDir: params.workspaceDir,
+      sessionKey: params.sessionKey,
+      activeProjectId: params.activeProjectId,
+      maxChars: Math.min(DEFAULT_MEMORY_PREFETCH_MAX_CHARS, remainingChars),
+    });
+    if (prefetchedContextFiles.length === 0) {
+      return { bootstrapFiles, contextFiles };
+    }
+    return {
+      bootstrapFiles,
+      contextFiles: [...contextFiles, ...prefetchedContextFiles],
+    };
+  } catch (error) {
+    params.warn?.(
+      `memory prefetch failed: ${error instanceof Error ? error.message : String(error)}`,
+    );
+    return { bootstrapFiles, contextFiles };
+  }
 }

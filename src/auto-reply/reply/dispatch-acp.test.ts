@@ -560,7 +560,7 @@ describe("tryDispatchAcpReply", () => {
         boundAt: 0,
       },
     ]);
-    const { dispatcher, result } = createDispatcher();
+    const { dispatcher } = createDispatcher();
 
     const dispatchResult = await runDispatch({
       bodyForAgent: "test",

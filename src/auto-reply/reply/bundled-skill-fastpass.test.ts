@@ -2,6 +2,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
+import type { OpenClawConfig } from "../../config/config.js";
 import {
   extractWeixinScheduleParticipants,
   resolveWeixinCalendarHome,
@@ -19,7 +20,7 @@ const linkedCanonicalCfg = {
       lijunjie: ["wecom:lijunjie", "openclaw-weixin:wx-user-1"],
     },
   },
-} as any;
+} as unknown as OpenClawConfig;
 
 describe("bundled skill fastpass", () => {
   it("derives an isolated calendar home from the Weixin direct session scope", () => {
@@ -156,7 +157,9 @@ describe("bundled skill fastpass", () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-04-01T09:00:00+08:00"));
     try {
-      const stateDir = await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-fastpass-event-reminder-"));
+      const stateDir = await fs.mkdtemp(
+        path.join(os.tmpdir(), "openclaw-fastpass-event-reminder-"),
+      );
       const cronStorePath = path.join(stateDir, "cron", "jobs.json");
       const calendarHome = path.join(
         stateDir,
@@ -892,9 +895,7 @@ describe("bundled skill fastpass", () => {
     vi.useFakeTimers();
     try {
       vi.setSystemTime(new Date("2026-04-12T07:00:00+08:00"));
-      const stateDir = await fs.mkdtemp(
-        path.join(os.tmpdir(), "openclaw-fastpass-cron-weather-"),
-      );
+      const stateDir = await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-fastpass-cron-weather-"));
       const linkedHome = path.join(
         stateDir,
         "skills-data",
@@ -904,12 +905,9 @@ describe("bundled skill fastpass", () => {
         "wx-user-1",
       );
       await fs.mkdir(linkedHome, { recursive: true });
-      await fs.mkdir(
-        path.join(stateDir, "skills-data", "smart-calendar", "location-profiles"),
-        {
-          recursive: true,
-        },
-      );
+      await fs.mkdir(path.join(stateDir, "skills-data", "smart-calendar", "location-profiles"), {
+        recursive: true,
+      });
       await fs.writeFile(
         path.join(stateDir, "skills-data", "smart-calendar", "location-profiles", "lijunjie.json"),
         JSON.stringify({
@@ -2064,9 +2062,7 @@ describe("bundled skill fastpass", () => {
     vi.useFakeTimers();
     try {
       vi.setSystemTime(new Date("2026-04-11T09:00:00+08:00"));
-      const stateDir = await fs.mkdtemp(
-        path.join(os.tmpdir(), "openclaw-fastpass-week-fallback-"),
-      );
+      const stateDir = await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-fastpass-week-fallback-"));
       const execFile = vi.fn(async () => ({
         code: 2,
         stdout: "",
@@ -2107,9 +2103,7 @@ describe("bundled skill fastpass", () => {
     vi.useFakeTimers();
     try {
       vi.setSystemTime(new Date("2026-04-11T09:00:00+08:00"));
-      const stateDir = await fs.mkdtemp(
-        path.join(os.tmpdir(), "openclaw-fastpass-week-usage-"),
-      );
+      const stateDir = await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-fastpass-week-usage-"));
       const execFile = vi.fn(async () => ({
         code: 2,
         stdout: "",
@@ -2311,9 +2305,7 @@ describe("bundled skill fastpass", () => {
     vi.useFakeTimers();
     try {
       vi.setSystemTime(new Date("2026-04-11T09:00:00+08:00"));
-      const stateDir = await fs.mkdtemp(
-        path.join(os.tmpdir(), "openclaw-fastpass-cli-throws-"),
-      );
+      const stateDir = await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-fastpass-cli-throws-"));
       const execFile = vi.fn(async () => {
         throw new Error("spawn sc failed");
       });
@@ -2354,8 +2346,7 @@ describe("bundled skill fastpass", () => {
       OriginatingChannel: "wecom",
       ChatType: "direct",
       SessionKey: "agent:main:direct:lijunjie",
-      BodyForCommands:
-        "你帮我看看，昨晚的日程没有十点发，今天的日程发错日期而且没有天气怎么回事",
+      BodyForCommands: "你帮我看看，昨晚的日程没有十点发，今天的日程发错日期而且没有天气怎么回事",
     });
 
     const result = await tryHandleBundledSkillFastpass(

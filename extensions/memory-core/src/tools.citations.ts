@@ -3,7 +3,14 @@ import {
   type MemoryCitationsMode,
   type OpenClawConfig,
 } from "openclaw/plugin-sdk/memory-core-host-runtime-core";
-import type { MemorySearchResult } from "openclaw/plugin-sdk/memory-core-host-runtime-files";
+
+type CitationDecoratableSearchResult = {
+  path: string;
+  snippet: string;
+  citation?: string;
+  startLine?: number;
+  endLine?: number;
+};
 
 export function resolveMemoryCitationsMode(cfg: OpenClawConfig): MemoryCitationsMode {
   const mode = cfg.memory?.citations;
@@ -13,10 +20,10 @@ export function resolveMemoryCitationsMode(cfg: OpenClawConfig): MemoryCitations
   return "auto";
 }
 
-export function decorateCitations(
-  results: MemorySearchResult[],
+export function decorateCitations<T extends CitationDecoratableSearchResult>(
+  results: T[],
   include: boolean,
-): MemorySearchResult[] {
+): T[] {
   if (!include) {
     return results.map((entry) => ({ ...entry, citation: undefined }));
   }
@@ -27,7 +34,13 @@ export function decorateCitations(
   });
 }
 
-function formatCitation(entry: MemorySearchResult): string {
+function formatCitation(entry: CitationDecoratableSearchResult): string {
+  if (typeof entry.citation === "string" && entry.citation.trim()) {
+    return entry.citation.trim();
+  }
+  if (!Number.isInteger(entry.startLine) || !Number.isInteger(entry.endLine)) {
+    return entry.path;
+  }
   const lineRange =
     entry.startLine === entry.endLine
       ? `#L${entry.startLine}`
@@ -35,15 +48,15 @@ function formatCitation(entry: MemorySearchResult): string {
   return `${entry.path}${lineRange}`;
 }
 
-export function clampResultsByInjectedChars(
-  results: MemorySearchResult[],
+export function clampResultsByInjectedChars<T extends CitationDecoratableSearchResult>(
+  results: T[],
   budget?: number,
-): MemorySearchResult[] {
+): T[] {
   if (!budget || budget <= 0) {
     return results;
   }
   let remaining = budget;
-  const clamped: MemorySearchResult[] = [];
+  const clamped: T[] = [];
   for (const entry of results) {
     if (remaining <= 0) {
       break;

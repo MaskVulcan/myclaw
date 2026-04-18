@@ -1,11 +1,12 @@
 import fs from "node:fs/promises";
 import path from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   clearInternalHooks,
   registerInternalHook,
   type AgentBootstrapHookContext,
 } from "../hooks/internal-hooks.js";
+import { clearMemoryPluginState, registerMemoryCapability } from "../plugins/memory-state.js";
 import { makeTempWorkspace } from "../test-helpers/workspace.js";
 import { resolveBootstrapContextForRun, resolveBootstrapFilesForRun } from "./bootstrap-files.js";
 import { DEFAULT_MEMORY_FILENAME, type WorkspaceBootstrapFile } from "./workspace.js";
@@ -85,7 +86,10 @@ describe("resolveBootstrapFilesForRun", () => {
 
 describe("resolveBootstrapContextForRun", () => {
   beforeEach(() => clearInternalHooks());
-  afterEach(() => clearInternalHooks());
+  afterEach(() => {
+    clearInternalHooks();
+    clearMemoryPluginState();
+  });
 
   it("returns context files for hook-adjusted bootstrap files", async () => {
     registerExtraBootstrapFileHook();
@@ -193,15 +197,17 @@ describe("resolveBootstrapContextForRun", () => {
     ).toBe(false);
     const scopedPath = path.join(
       workspaceDir,
-      ".openclaw",
-      "weixin-dm-memory",
+      "memory",
+      "scopes",
+      "users",
+      "openclaw-weixin",
       "primary",
       "wx-user-1.md",
     );
     const scopedFile = files.find((file) => file.path === scopedPath);
     expect(scopedFile?.content).toContain("Use this file for durable notes");
-    expect(scopedFile?.content).toContain("Do not store this DM-specific memory");
-    await expect(fs.readFile(scopedPath, "utf8")).resolves.toContain("Weixin DM Scoped Memory");
+    expect(scopedFile?.content).toContain("Do not store this user-specific memory");
+    await expect(fs.readFile(scopedPath, "utf8")).resolves.toContain("Weixin User Scoped Memory");
   });
 
   it("keeps shared MEMORY.md for non-Weixin sessions", async () => {
@@ -216,5 +222,66 @@ describe("resolveBootstrapContextForRun", () => {
     expect(
       files.some((file) => file.path === path.join(workspaceDir, DEFAULT_MEMORY_FILENAME)),
     ).toBe(true);
+  });
+
+  it("appends memory prefetch context files from the active memory capability", async () => {
+    registerMemoryCapability("memory-core", {
+      prefetchProvider: {
+        async prefetch() {
+          return [{ path: "memory/prefetch/current.md", content: "prefetched memory summary" }];
+        },
+      },
+    });
+
+    const workspaceDir = await makeTempWorkspace("openclaw-bootstrap-");
+    const result = await resolveBootstrapContextForRun({ workspaceDir });
+
+    expect(result.contextFiles).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          path: "memory/prefetch/current.md",
+          content: "prefetched memory summary",
+        }),
+      ]),
+    );
+  });
+
+  it("initializes memory lifecycle before resolving prefetch context", async () => {
+    const initialize = vi.fn(async () => {});
+    const prefetch = vi.fn(async () => [
+      { path: "memory/prefetch/current.md", content: "prefetched memory summary" },
+    ]);
+
+    registerMemoryCapability("memory-core", {
+      orchestrator: {
+        initialize,
+        prefetch,
+      },
+    });
+
+    const workspaceDir = await makeTempWorkspace("openclaw-bootstrap-");
+    await resolveBootstrapContextForRun({
+      workspaceDir,
+      sessionId: "session-1",
+      sessionKey: "agent:main:telegram:direct:user-1",
+      activeProjectId: "apollo",
+    });
+
+    expect(initialize).toHaveBeenCalledWith(
+      expect.objectContaining({
+        workspaceDir,
+        sessionId: "session-1",
+        sessionKey: "agent:main:telegram:direct:user-1",
+        activeProjectId: "apollo",
+        reason: "bootstrap",
+      }),
+    );
+    expect(prefetch).toHaveBeenCalledWith(
+      expect.objectContaining({
+        workspaceDir,
+        sessionKey: "agent:main:telegram:direct:user-1",
+        activeProjectId: "apollo",
+      }),
+    );
   });
 });

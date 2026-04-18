@@ -215,6 +215,30 @@ describe("gateway server agent", () => {
     expect(call.to).toBeUndefined();
   });
 
+  test("agent forwards explicit activeProjectId to agentCommand", async () => {
+    setRegistry(defaultRegistry);
+    await setTestSessionStore({
+      entries: {
+        "agent:main:subagent:project": {
+          sessionId: "sess-project",
+          updatedAt: Date.now(),
+        },
+      },
+    });
+    const res = await rpcReq(ws, "agent", {
+      message: "hi",
+      sessionKey: "agent:main:subagent:project",
+      activeProjectId: "apollo",
+      idempotencyKey: "idem-agent-project-scope",
+    });
+    expect(res.ok).toBe(true);
+
+    const call = latestAgentCall();
+    expect(call.activeProjectId).toBe("apollo");
+    expect(call.sessionKey).toBe("agent:main:subagent:project");
+    expect(call.sessionId).toBe("sess-project");
+  });
+
   test("agent preserves spawnDepth on subagent sessions", async () => {
     setRegistry(defaultRegistry);
     await setTestSessionStore({

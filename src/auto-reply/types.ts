@@ -22,6 +22,8 @@ export type TypingPolicy =
   | "heartbeat";
 
 export type GetReplyOptions = {
+  /** Explicit runtime-bound project scope for project-scoped recall and memory capture. */
+  activeProjectId?: string;
   /** Override run id for agent events (defaults to random UUID). */
   runId?: string;
   /** Abort signal for the underlying agent run. */

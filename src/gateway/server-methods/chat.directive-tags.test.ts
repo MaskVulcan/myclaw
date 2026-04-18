@@ -1251,6 +1251,25 @@ describe("chat directive tag stripping for non-streaming final payloads", () => 
     );
   });
 
+  it("chat.send forwards explicit activeProjectId into inbound context", async () => {
+    createTranscriptFixture("openclaw-chat-send-project-scope-");
+    mockState.finalText = "ok";
+    const respond = vi.fn();
+    const context = createChatContext();
+
+    await runNonStreamingChatSend({
+      context,
+      respond,
+      idempotencyKey: "idem-project-scope",
+      requestParams: {
+        activeProjectId: "apollo",
+      },
+      expectBroadcast: false,
+    });
+
+    expect(mockState.lastDispatchCtx?.ProjectId).toBe("apollo");
+  });
+
   it("rejects synthetic originating routes when the caller lacks admin scope", async () => {
     createTranscriptFixture("openclaw-chat-send-synthetic-origin-reject-");
     mockState.finalText = "ok";

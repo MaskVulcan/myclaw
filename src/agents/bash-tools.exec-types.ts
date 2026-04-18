@@ -28,6 +28,7 @@ export type ExecToolDefaults = {
   notifyOnExit?: boolean;
   notifyOnExitEmptySuccess?: boolean;
   cwd?: string;
+  baseEnv?: Record<string, string>;
 };
 
 export type ExecElevatedDefaults = {

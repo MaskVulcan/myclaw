@@ -113,6 +113,24 @@ describe("sessions_spawn tool", () => {
     );
   });
 
+  it("passes explicit activeProjectId through to subagent spawns", async () => {
+    const tool = createSessionsSpawnTool({
+      agentSessionKey: "agent:main:main",
+      activeProjectId: "apollo",
+    });
+
+    await tool.execute("call-project", {
+      task: "inspect rollout blockers",
+    });
+
+    expect(hoisted.spawnSubagentDirectMock).toHaveBeenCalledWith(
+      expect.any(Object),
+      expect.objectContaining({
+        activeProjectId: "apollo",
+      }),
+    );
+  });
+
   it("routes to ACP runtime when runtime=acp", async () => {
     const tool = createSessionsSpawnTool({
       agentSessionKey: "agent:main:main",

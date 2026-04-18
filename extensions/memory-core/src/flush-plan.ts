@@ -11,15 +11,21 @@ export const DEFAULT_MEMORY_FLUSH_SOFT_TOKENS = 4000;
 export const DEFAULT_MEMORY_FLUSH_FORCE_TRANSCRIPT_BYTES = 2 * 1024 * 1024;
 
 const MEMORY_FLUSH_TARGET_HINT =
-  "Store durable memories only in memory/YYYY-MM-DD.md (create memory/ if needed).";
+  "The host will persist accepted memories into memory/YYYY-MM-DD.md.";
 const MEMORY_FLUSH_APPEND_ONLY_HINT =
-  "If memory/YYYY-MM-DD.md already exists, APPEND new content only and do not overwrite existing entries.";
+  "APPEND only the new durable memory content for this flush; do not overwrite or restate existing notes.";
 const MEMORY_FLUSH_READ_ONLY_HINT =
   "Treat workspace bootstrap/reference files such as MEMORY.md, SOUL.md, TOOLS.md, and AGENTS.md as read-only during this flush; never overwrite, replace, or edit them.";
+const MEMORY_FLUSH_RETURN_ONLY_HINT =
+  "Reply with concise markdown bullets only; do not call tools or try to write files directly.";
+const MEMORY_FLUSH_NO_VARIANTS_HINT =
+  "Do not suggest timestamped variant files; always target the canonical YYYY-MM-DD.md note.";
 const MEMORY_FLUSH_REQUIRED_HINTS = [
   MEMORY_FLUSH_TARGET_HINT,
   MEMORY_FLUSH_APPEND_ONLY_HINT,
   MEMORY_FLUSH_READ_ONLY_HINT,
+  MEMORY_FLUSH_RETURN_ONLY_HINT,
+  MEMORY_FLUSH_NO_VARIANTS_HINT,
 ];
 
 export const DEFAULT_MEMORY_FLUSH_PROMPT = [
@@ -27,7 +33,8 @@ export const DEFAULT_MEMORY_FLUSH_PROMPT = [
   MEMORY_FLUSH_TARGET_HINT,
   MEMORY_FLUSH_READ_ONLY_HINT,
   MEMORY_FLUSH_APPEND_ONLY_HINT,
-  "Do NOT create timestamped variant files (e.g., YYYY-MM-DD-HHMM.md); always use the canonical YYYY-MM-DD.md filename.",
+  MEMORY_FLUSH_RETURN_ONLY_HINT,
+  MEMORY_FLUSH_NO_VARIANTS_HINT,
   `If nothing to store, reply with ${SILENT_REPLY_TOKEN}.`,
 ].join(" ");
 
@@ -37,6 +44,8 @@ export const DEFAULT_MEMORY_FLUSH_SYSTEM_PROMPT = [
   MEMORY_FLUSH_TARGET_HINT,
   MEMORY_FLUSH_READ_ONLY_HINT,
   MEMORY_FLUSH_APPEND_ONLY_HINT,
+  MEMORY_FLUSH_RETURN_ONLY_HINT,
+  MEMORY_FLUSH_NO_VARIANTS_HINT,
   `You may reply, but usually ${SILENT_REPLY_TOKEN} is correct.`,
 ].join(" ");
 

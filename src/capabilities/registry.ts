@@ -4,8 +4,10 @@ import { buildWorkspaceSkillStatus } from "../agents/skills-status.js";
 import { resolveCalendarScriptPath } from "../cli/calendar-cli.js";
 import { resolveDocpipeScriptPath } from "../cli/docpipe-cli.js";
 import {
+  stewardAdjustMemoryPolicyCommand,
   stewardCurateCommand,
   stewardCycleCommand,
+  stewardEvaluateMemoryCommand,
   stewardIncubateSkillsCommand,
   stewardIngestCommand,
   stewardMaintainCommand,
@@ -13,6 +15,12 @@ import {
 } from "../commands/steward.js";
 import { loadConfig } from "../config/config.js";
 import { execFileUtf8 } from "../daemon/exec-file.js";
+import { captureCronRunToMemory } from "../memory-lifecycle/cron-capture.js";
+import { captureDocpipeDocumentIngestToMemory } from "../memory-lifecycle/document-ingest-capture.js";
+import { captureLearningObservationToMemory } from "../memory-lifecycle/learning-capture.js";
+import { captureMeetingNotesToMemory } from "../memory-lifecycle/meeting-capture.js";
+import { captureSuccessfulToolResultToMemory } from "../memory-lifecycle/tool-capture.js";
+import { captureTurnInteractionToMemory } from "../memory-lifecycle/turn-capture.js";
 import type {
   CapabilityDescription,
   CapabilityDescriptor,
@@ -116,6 +124,23 @@ const StewardCurateInputSchema = z
 
 const StewardMaintainInputSchema = StewardWorkspaceInputSchema;
 
+const StewardEvaluateMemoryInputSchema = z
+  .object({
+    workspace: z.string().min(1).optional(),
+    agent: z.string().min(1).optional(),
+    lookbackDays: z.number().int().positive().optional(),
+    apply: z.boolean().optional().default(false),
+  })
+  .strict();
+
+const StewardAdjustMemoryPolicyInputSchema = z
+  .object({
+    workspace: z.string().min(1).optional(),
+    agent: z.string().min(1).optional(),
+    apply: z.boolean().optional().default(false),
+  })
+  .strict();
+
 const StewardIncubateSkillsInputSchema = z
   .object({
     workspace: z.string().min(1).optional(),
@@ -144,6 +169,7 @@ const StewardCycleInputSchema = z
     active: z.number().int().positive().optional(),
     recent: z.number().int().positive().optional(),
     curateLimit: z.number().int().positive().optional(),
+    evaluateLookbackDays: z.number().int().positive().optional(),
     incubateLimit: z.number().int().positive().optional(),
     promoteLimit: z.number().int().positive().optional(),
     minCandidates: z.number().int().positive().optional(),
@@ -639,6 +665,192 @@ const DocpipeOcrInputSchema = z
 const DocpipeOutputPathSchema = z
   .object({
     output_path: z.string().min(1),
+  })
+  .passthrough();
+
+const MeetingCaptureActionItemInputSchema = z
+  .object({
+    title: z.string().min(1),
+    summary: z.string().min(1).optional(),
+    owner: z.string().min(1).optional(),
+    assignee: z.string().min(1).optional(),
+    status: z.string().min(1).optional(),
+    dueAt: z.string().min(1).optional(),
+    due: z.string().min(1).optional(),
+    projectId: z.string().min(1).optional(),
+    tags: z.array(z.string().min(1)).optional().default([]),
+    metadata: z.record(z.string(), z.unknown()).optional(),
+  })
+  .strict();
+
+const MemoryScopeInputSchema = z
+  .object({
+    visibility: z.enum(["private", "shared", "group", "project"]),
+    userId: z.string().min(1).optional(),
+    channelId: z.string().min(1).optional(),
+    chatId: z.string().min(1).optional(),
+    projectId: z.string().min(1).optional(),
+    sessionKey: z.string().min(1).optional(),
+  })
+  .strict();
+
+const MeetingCaptureInputSchema = z
+  .object({
+    workspace: z.string().min(1),
+    title: z.string().min(1),
+    notes: z.string().min(1).optional(),
+    sessionKey: z.string().min(1).optional(),
+    activeProjectId: z.string().min(1).optional(),
+    sourceRef: z.string().min(1).optional(),
+    attendees: z.array(z.string().min(1)).optional().default([]),
+    decisions: z.array(z.string().min(1)).optional().default([]),
+    actionItems: z.array(MeetingCaptureActionItemInputSchema).optional().default([]),
+    tags: z.array(z.string().min(1)).optional().default([]),
+    metadata: z.record(z.string(), z.unknown()).optional(),
+    projectState: z.record(z.string(), z.unknown()).optional(),
+  })
+  .strict();
+
+const MeetingCaptureOutputSchema = z
+  .object({
+    workspaceDir: z.string().min(1),
+    captured: z.boolean(),
+    skippedReason: z.string().min(1).optional(),
+    candidateCount: z.number().int().nonnegative(),
+    targetPaths: z.array(z.string()),
+    actionItemCount: z.number().int().nonnegative(),
+  })
+  .passthrough();
+
+const TurnCaptureInputSchema = z
+  .object({
+    workspace: z.string().min(1),
+    userText: z.string().min(1),
+    assistantText: z.string().min(1).optional(),
+    replyToText: z.string().min(1).optional(),
+    sessionKey: z.string().min(1).optional(),
+    activeProjectId: z.string().min(1).optional(),
+    sourceRef: z.string().min(1).optional(),
+    scope: MemoryScopeInputSchema.optional(),
+    sessionCtx: z
+      .object({
+        Provider: z.string().min(1).optional(),
+        OriginatingChannel: z.string().min(1).optional(),
+        OriginatingTo: z.string().min(1).optional(),
+        ChatType: z.string().min(1).optional(),
+        SenderId: z.string().min(1).optional(),
+        From: z.string().min(1).optional(),
+        NativeChannelId: z.string().min(1).optional(),
+      })
+      .strict()
+      .optional(),
+  })
+  .strict();
+
+const TurnCaptureOutputSchema = z
+  .object({
+    workspaceDir: z.string().min(1),
+    captured: z.boolean(),
+    skippedReason: z.string().min(1).optional(),
+    candidateCount: z.number().int().nonnegative(),
+    targetPaths: z.array(z.string()),
+    narrativeCandidateCount: z.number().int().nonnegative(),
+    learningCandidateCount: z.number().int().nonnegative(),
+    promotableCandidateCount: z.number().int().nonnegative(),
+  })
+  .passthrough();
+
+const LearningCaptureInputSchema = z
+  .object({
+    workspace: z.string().min(1),
+    category: z.enum(["learning", "error", "feature_request"]),
+    text: z.string().min(1),
+    title: z.string().min(1).optional(),
+    promotableText: z.string().min(1).optional(),
+    sessionKey: z.string().min(1).optional(),
+    activeProjectId: z.string().min(1).optional(),
+    sourceRef: z.string().min(1).optional(),
+    scope: MemoryScopeInputSchema.optional(),
+    tags: z.array(z.string().min(1)).optional().default([]),
+    evidence: z.array(z.string().min(1)).optional().default([]),
+    metadata: z.record(z.string(), z.unknown()).optional(),
+    projectState: z.record(z.string(), z.unknown()).optional(),
+  })
+  .strict();
+
+const LearningCaptureOutputSchema = z
+  .object({
+    workspaceDir: z.string().min(1),
+    captured: z.boolean(),
+    skippedReason: z.string().min(1).optional(),
+    category: z.enum(["learning", "error", "feature_request"]),
+    candidateCount: z.number().int().nonnegative(),
+    targetPaths: z.array(z.string()),
+    promotableCandidateCount: z.number().int().nonnegative(),
+  })
+  .passthrough();
+
+const CronCaptureInputSchema = z
+  .object({
+    workspace: z.string().min(1),
+    jobId: z.string().min(1),
+    jobName: z.string().min(1).optional(),
+    status: z.enum(["ok", "error", "skipped"]),
+    summary: z.string().min(1).optional(),
+    error: z.string().min(1).optional(),
+    sessionKey: z.string().min(1).optional(),
+    activeProjectId: z.string().min(1).optional(),
+    sourceRef: z.string().min(1).optional(),
+    deliveryStatus: z.enum(["delivered", "not-delivered", "unknown", "not-requested"]).optional(),
+    durationMs: z.number().int().nonnegative().optional(),
+    nextRunAtMs: z.number().int().nonnegative().optional(),
+    model: z.string().min(1).optional(),
+    provider: z.string().min(1).optional(),
+    scope: MemoryScopeInputSchema.optional(),
+    tags: z.array(z.string().min(1)).optional().default([]),
+    evidence: z.array(z.string().min(1)).optional().default([]),
+    metadata: z.record(z.string(), z.unknown()).optional(),
+    projectState: z.record(z.string(), z.unknown()).optional(),
+  })
+  .strict();
+
+const CronCaptureOutputSchema = z
+  .object({
+    workspaceDir: z.string().min(1),
+    captured: z.boolean(),
+    skippedReason: z.string().min(1).optional(),
+    candidateCount: z.number().int().nonnegative(),
+    targetPaths: z.array(z.string()),
+    errorCandidateCount: z.number().int().nonnegative(),
+  })
+  .passthrough();
+
+const ToolCaptureInputSchema = z
+  .object({
+    workspace: z.string().min(1),
+    toolName: z.string().min(1),
+    toolParams: z.record(z.string(), z.unknown()).optional().default({}),
+    result: z.unknown().optional(),
+    error: z.string().min(1).optional(),
+    sessionKey: z.string().min(1).optional(),
+    activeProjectId: z.string().min(1).optional(),
+    sourceRef: z.string().min(1).optional(),
+    scope: MemoryScopeInputSchema.optional(),
+    durationMs: z.number().int().nonnegative().optional(),
+    runId: z.string().min(1).optional(),
+    toolCallId: z.string().min(1).optional(),
+  })
+  .strict();
+
+const ToolCaptureOutputSchema = z
+  .object({
+    workspaceDir: z.string().min(1),
+    captured: z.boolean(),
+    skippedReason: z.string().min(1).optional(),
+    candidateCount: z.number().int().nonnegative(),
+    targetPaths: z.array(z.string()),
+    narrativeCandidateCount: z.number().int().nonnegative(),
+    projectEventCandidateCount: z.number().int().nonnegative(),
   })
   .passthrough();
 
@@ -1416,12 +1628,19 @@ const CAPABILITY_DESCRIPTORS = [
       const args = ["ingest", input.source, "--run-dir", input.runDir];
       appendStringFlag(args, "--backend", input.backend);
       appendBooleanFlag(args, "--dry-run", input.dryRun);
-      return await runBundledSkillJsonCommand({
+      const output = await runBundledSkillJsonCommand({
         capabilityId: "document-processing.ingest",
         scriptPath: resolveDocpipeScriptPath(),
         args,
         schema: DocpipeRunDirOutputSchema,
       });
+      await captureDocpipeDocumentIngestToMemory({
+        sourcePath: input.source,
+        runDir: output.run_dir,
+        backend: input.backend,
+        dryRun: input.dryRun,
+      });
+      return output;
     },
   },
   {
@@ -1567,6 +1786,221 @@ const CAPABILITY_DESCRIPTORS = [
     },
   },
   {
+    id: "memory.capture-meeting",
+    title: "Capture Meeting Memory",
+    summary:
+      "Persist meeting notes, scoped action items, and optional project updates into the unified memory lifecycle.",
+    category: "memory",
+    tags: ["memory", "meetings", "structured-memory", "write"],
+    disclosureMode: "capabilities-first",
+    skillSummary:
+      "Use after a meeting to write durable meeting notes and follow-up actions into scoped memory.",
+    sideEffects: ["filesystem-write", "config-read"],
+    idempotent: false,
+    dryRunSupported: false,
+    requiresConfirmation: false,
+    underlyingCliCommand: ["openclaw", "capabilities", "run", "memory.capture-meeting"],
+    examples: [
+      `openclaw capabilities run memory.capture-meeting --input-json '{"workspace":"/root/.openclaw/agents/main","title":"Apollo Kickoff","activeProjectId":"apollo","notes":"Freeze scope until rollout completes.","actionItems":[{"title":"Draft rollout checklist","assignee":"alice","status":"open"}]}'`,
+    ],
+    inputSchema: MeetingCaptureInputSchema,
+    outputSchema: MeetingCaptureOutputSchema,
+    execute: async (input) => {
+      const result = await captureMeetingNotesToMemory({
+        workspaceDir: input.workspace,
+        cfg: loadConfig(),
+        sessionKey: input.sessionKey,
+        activeProjectId: input.activeProjectId,
+        title: input.title,
+        notes: input.notes,
+        attendees: input.attendees,
+        decisions: input.decisions,
+        actionItems: input.actionItems,
+        sourceRef: input.sourceRef,
+        tags: input.tags,
+        metadata: input.metadata,
+        projectState: input.projectState,
+      });
+      return MeetingCaptureOutputSchema.parse({
+        workspaceDir: input.workspace,
+        ...result,
+      });
+    },
+  },
+  {
+    id: "memory.capture-turn",
+    title: "Capture Turn Memory",
+    summary:
+      "Persist explicit memory requests, durable defaults, and user corrections from a completed turn into the unified memory lifecycle.",
+    category: "memory",
+    tags: ["memory", "turn-capture", "self-improvement", "write"],
+    disclosureMode: "capabilities-first",
+    skillSummary:
+      "Use to replay a finished user turn into scoped memory, learnings, and steward inbox promotion without waiting for the live chat hook.",
+    sideEffects: ["filesystem-write", "config-read"],
+    idempotent: false,
+    dryRunSupported: false,
+    requiresConfirmation: false,
+    underlyingCliCommand: ["openclaw", "capabilities", "run", "memory.capture-turn"],
+    examples: [
+      `openclaw capabilities run memory.capture-turn --input-json '{"workspace":"/root/.openclaw/agents/main","sessionKey":"agent:main:discord:dm:u123","userText":"记住：以后默认直接给结论，少解释。","assistantText":"我会记住，以后按这个来。"}'`,
+    ],
+    inputSchema: TurnCaptureInputSchema,
+    outputSchema: TurnCaptureOutputSchema,
+    execute: async (input) => {
+      const result = await captureTurnInteractionToMemory({
+        workspaceDir: input.workspace,
+        cfg: loadConfig(),
+        sessionKey: input.sessionKey,
+        activeProjectId: input.activeProjectId,
+        sourceRef: input.sourceRef,
+        scope: input.scope,
+        sessionCtx: input.sessionCtx,
+        userText: input.userText,
+        replyToText: input.replyToText,
+        assistantText: input.assistantText,
+      });
+      return TurnCaptureOutputSchema.parse({
+        workspaceDir: input.workspace,
+        ...result,
+      });
+    },
+  },
+  {
+    id: "memory.capture-tool-result",
+    title: "Capture Tool Result Memory",
+    summary:
+      "Replay a successful durable tool result into the unified memory lifecycle as safe-ops memory and optional project events.",
+    category: "memory",
+    tags: ["memory", "tool-capture", "safe-ops", "write"],
+    disclosureMode: "capabilities-first",
+    skillSummary:
+      "Use to backfill high-value tool result writebacks, such as cron mutations or project-scoped outbound messages, without waiting for the live after-tool hook.",
+    sideEffects: ["filesystem-write", "config-read"],
+    idempotent: false,
+    dryRunSupported: false,
+    requiresConfirmation: false,
+    underlyingCliCommand: ["openclaw", "capabilities", "run", "memory.capture-tool-result"],
+    examples: [
+      `openclaw capabilities run memory.capture-tool-result --input-json '{"workspace":"/root/.openclaw/agents/main","activeProjectId":"apollo","toolName":"cron","toolParams":{"action":"add","job":{"name":"Apollo Reminder","schedule":{"kind":"cron","expr":"0 9 * * 1-5"}}},"result":{"details":{"id":"cron-1","name":"Apollo Reminder"}}}'`,
+    ],
+    inputSchema: ToolCaptureInputSchema,
+    outputSchema: ToolCaptureOutputSchema,
+    execute: async (input) => {
+      const result = await captureSuccessfulToolResultToMemory({
+        workspaceDir: input.workspace,
+        cfg: loadConfig(),
+        sessionKey: input.sessionKey,
+        activeProjectId: input.activeProjectId,
+        sourceRef: input.sourceRef,
+        scope: input.scope,
+        toolName: input.toolName,
+        toolParams: input.toolParams,
+        result: input.result,
+        error: input.error,
+        durationMs: input.durationMs,
+        runId: input.runId,
+        toolCallId: input.toolCallId,
+      });
+      return ToolCaptureOutputSchema.parse({
+        workspaceDir: input.workspace,
+        ...result,
+      });
+    },
+  },
+  {
+    id: "memory.capture-learning",
+    title: "Capture Learning Memory",
+    summary:
+      "Persist learnings, errors, feature requests, and optional promotable guidance into the unified memory lifecycle.",
+    category: "memory",
+    tags: ["memory", "learning", "self-improvement", "write"],
+    disclosureMode: "capabilities-first",
+    skillSummary:
+      "Use to record a reusable learning, correction, error, or feature gap into scoped learnings and optional steward inbox promotion.",
+    sideEffects: ["filesystem-write", "config-read"],
+    idempotent: false,
+    dryRunSupported: false,
+    requiresConfirmation: false,
+    underlyingCliCommand: ["openclaw", "capabilities", "run", "memory.capture-learning"],
+    examples: [
+      `openclaw capabilities run memory.capture-learning --input-json '{"workspace":"/root/.openclaw/agents/main","category":"learning","title":"Project Binding","text":"Prefer explicit project binding over inference.","promotableText":"Prefer explicit project binding over project-id inference when staging durable memory."}'`,
+    ],
+    inputSchema: LearningCaptureInputSchema,
+    outputSchema: LearningCaptureOutputSchema,
+    execute: async (input) => {
+      const result = await captureLearningObservationToMemory({
+        workspaceDir: input.workspace,
+        cfg: loadConfig(),
+        sessionKey: input.sessionKey,
+        activeProjectId: input.activeProjectId,
+        category: input.category,
+        title: input.title,
+        text: input.text,
+        promotableText: input.promotableText,
+        sourceRef: input.sourceRef,
+        scope: input.scope,
+        tags: input.tags,
+        evidence: input.evidence,
+        metadata: input.metadata,
+        projectState: input.projectState,
+      });
+      return LearningCaptureOutputSchema.parse({
+        workspaceDir: input.workspace,
+        ...result,
+      });
+    },
+  },
+  {
+    id: "memory.capture-cron-run",
+    title: "Capture Cron Run Memory",
+    summary:
+      "Persist cron job summaries and failures into the unified memory lifecycle, including structured error learnings when a run fails.",
+    category: "memory",
+    tags: ["memory", "cron", "automation", "write"],
+    disclosureMode: "capabilities-first",
+    skillSummary:
+      "Use to backfill or replay cron execution outcomes into durable memory after a scheduled run completes.",
+    sideEffects: ["filesystem-write", "config-read"],
+    idempotent: false,
+    dryRunSupported: false,
+    requiresConfirmation: false,
+    underlyingCliCommand: ["openclaw", "capabilities", "run", "memory.capture-cron-run"],
+    examples: [
+      `openclaw capabilities run memory.capture-cron-run --input-json '{"workspace":"/root/.openclaw/agents/main","jobId":"daily-digest","jobName":"Daily Digest","status":"ok","summary":"Generated digest with 6 highlights."}'`,
+    ],
+    inputSchema: CronCaptureInputSchema,
+    outputSchema: CronCaptureOutputSchema,
+    execute: async (input) => {
+      const result = await captureCronRunToMemory({
+        workspaceDir: input.workspace,
+        cfg: loadConfig(),
+        sessionKey: input.sessionKey,
+        activeProjectId: input.activeProjectId,
+        sourceRef: input.sourceRef,
+        jobId: input.jobId,
+        jobName: input.jobName,
+        status: input.status,
+        summary: input.summary,
+        error: input.error,
+        deliveryStatus: input.deliveryStatus,
+        durationMs: input.durationMs,
+        nextRunAtMs: input.nextRunAtMs,
+        model: input.model,
+        provider: input.provider,
+        scope: input.scope,
+        tags: input.tags,
+        evidence: input.evidence,
+        metadata: input.metadata,
+        projectState: input.projectState,
+      });
+      return CronCaptureOutputSchema.parse({
+        workspaceDir: input.workspace,
+        ...result,
+      });
+    },
+  },
+  {
     id: "steward.ingest",
     title: "Steward Ingest",
     summary: "Extract recent sessions into staged memory and skill candidates.",
@@ -1677,6 +2111,77 @@ const CAPABILITY_DESCRIPTORS = [
       }),
   },
   {
+    id: "steward.evaluate-memory",
+    title: "Steward Evaluate Memory",
+    summary: "Evaluate recall usage, promotions, and policy pressure in the memory system.",
+    category: "steward",
+    tags: ["memory", "automation", "steward", "evaluation"],
+    disclosureMode: "capabilities-first",
+    skillSummary: "Use after promotion to assess recall usage and suggested policy adjustments.",
+    sideEffects: ["filesystem-read", "filesystem-write", "config-read"],
+    idempotent: false,
+    dryRunSupported: true,
+    requiresConfirmation: false,
+    underlyingCliCommand: ["openclaw", "steward", "evaluate-memory", "--json"],
+    examples: [
+      `openclaw capabilities run steward.evaluate-memory --input-json '{"workspace":"/root/.openclaw/agents/main","lookbackDays":14,"apply":false}'`,
+    ],
+    inputSchema: StewardEvaluateMemoryInputSchema,
+    outputSchema: BaseCapabilityResultSchema,
+    execute: async (input) =>
+      runStewardJsonCommand({
+        capabilityId: "steward.evaluate-memory",
+        schema: BaseCapabilityResultSchema,
+        run: async (runtime) => {
+          await stewardEvaluateMemoryCommand(
+            {
+              workspace: input.workspace,
+              agent: input.agent,
+              lookbackDays: input.lookbackDays?.toString(),
+              apply: input.apply,
+              json: true,
+            },
+            runtime,
+          );
+        },
+      }),
+  },
+  {
+    id: "steward.adjust-memory-policy",
+    title: "Steward Adjust Memory Policy",
+    summary: "Apply the latest memory evaluation recommendations into the effective policy state.",
+    category: "steward",
+    tags: ["memory", "automation", "steward", "policy"],
+    disclosureMode: "capabilities-first",
+    skillSummary: "Use after evaluation to materialize current memory policy settings.",
+    sideEffects: ["filesystem-read", "filesystem-write", "config-read"],
+    idempotent: false,
+    dryRunSupported: true,
+    requiresConfirmation: false,
+    underlyingCliCommand: ["openclaw", "steward", "adjust-memory-policy", "--json"],
+    examples: [
+      `openclaw capabilities run steward.adjust-memory-policy --input-json '{"workspace":"/root/.openclaw/agents/main","apply":false}'`,
+    ],
+    inputSchema: StewardAdjustMemoryPolicyInputSchema,
+    outputSchema: BaseCapabilityResultSchema,
+    execute: async (input) =>
+      runStewardJsonCommand({
+        capabilityId: "steward.adjust-memory-policy",
+        schema: BaseCapabilityResultSchema,
+        run: async (runtime) => {
+          await stewardAdjustMemoryPolicyCommand(
+            {
+              workspace: input.workspace,
+              agent: input.agent,
+              apply: input.apply,
+              json: true,
+            },
+            runtime,
+          );
+        },
+      }),
+  },
+  {
     id: "steward.incubate-skills",
     title: "Steward Incubate Skills",
     summary: "Cluster repeated staged skill candidates into incubator notes.",
@@ -1752,18 +2257,20 @@ const CAPABILITY_DESCRIPTORS = [
   {
     id: "steward.cycle",
     title: "Steward Cycle",
-    summary: "Run ingest, curate, maintain, incubate-skills, and promote-skills as one pipeline.",
+    summary:
+      "Run ingest, curate, maintain, evaluate-memory, adjust-memory-policy, incubate-skills, and promote-skills as one pipeline.",
     category: "steward",
     tags: ["memory", "skills", "automation", "steward", "pipeline"],
     disclosureMode: "capabilities-first",
-    skillSummary: "Use for the full memory and skill stewardship pipeline.",
+    skillSummary:
+      "Use for the full memory and skill stewardship pipeline, including evaluation and policy adjustment.",
     sideEffects: ["filesystem-read", "filesystem-write", "config-read"],
     idempotent: false,
     dryRunSupported: true,
     requiresConfirmation: false,
     underlyingCliCommand: ["openclaw", "steward", "cycle", "--json"],
     examples: [
-      `openclaw capabilities run steward.cycle --input-json '{"workspace":"/root/.openclaw/agents/main","recent":5,"apply":false}'`,
+      `openclaw capabilities run steward.cycle --input-json '{"workspace":"/root/.openclaw/agents/main","recent":5,"evaluateLookbackDays":14,"apply":false}'`,
     ],
     inputSchema: StewardCycleInputSchema,
     outputSchema: BaseCapabilityResultSchema,
@@ -1781,6 +2288,7 @@ const CAPABILITY_DESCRIPTORS = [
               active: input.active?.toString(),
               recent: input.recent?.toString(),
               curateLimit: input.curateLimit?.toString(),
+              evaluateLookbackDays: input.evaluateLookbackDays?.toString(),
               incubateLimit: input.incubateLimit?.toString(),
               promoteLimit: input.promoteLimit?.toString(),
               minCandidates: input.minCandidates?.toString(),

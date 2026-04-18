@@ -245,6 +245,7 @@ export const agentHandlers: GatewayRequestHandlers = {
     }
     const request = p as {
       message: string;
+      activeProjectId?: string;
       agentId?: string;
       provider?: string;
       model?: string;
@@ -679,6 +680,7 @@ export const agentHandlers: GatewayRequestHandlers = {
       status: "accepted" as const,
       acceptedAt: Date.now(),
     };
+    const activeProjectId = request.activeProjectId?.trim() || undefined;
     // Store an in-flight ack so retries do not spawn a second run.
     setGatewayDedupeEntry({
       dedupe: context.dedupe,
@@ -717,6 +719,7 @@ export const agentHandlers: GatewayRequestHandlers = {
       ingressOpts: {
         message,
         images,
+        activeProjectId,
         provider: providerOverride,
         model: modelOverride,
         to: resolvedTo,

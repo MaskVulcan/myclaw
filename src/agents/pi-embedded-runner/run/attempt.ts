@@ -463,7 +463,7 @@ function canonicalizePrefetchUrl(rawUrl: string): { url: string; host: string } 
       return undefined;
     }
     url.hash = "";
-    for (const key of [...url.searchParams.keys()]) {
+    for (const key of url.searchParams.keys()) {
       if (/^utm_/i.test(key)) {
         url.searchParams.delete(key);
       }
@@ -983,6 +983,7 @@ export async function runEmbeddedAttempt(
         sessionKey: params.sessionKey,
         sessionId: params.sessionId,
         sessionFile: params.sessionFile,
+        activeProjectId: params.activeProjectId,
         warn: makeBootstrapWarn({ sessionLabel, warn: (message) => log.warn(message) }),
         contextMode: params.bootstrapContextMode,
         runKind: params.bootstrapContextRunKind,
@@ -1073,6 +1074,7 @@ export async function runEmbeddedAttempt(
             },
             loopDetectionOverride: kimiSimpleInfoLoopDetection,
             sandbox,
+            activeProjectId: params.activeProjectId,
             messageProvider: params.messageChannel ?? params.messageProvider,
             agentAccountId: params.agentAccountId,
             messageTo: params.messageTo,
@@ -1301,6 +1303,8 @@ export async function runEmbeddedAttempt(
       ttsHint,
       workspaceNotes,
       reactionGuidance,
+      sessionKey: params.sessionKey,
+      activeProjectId: params.activeProjectId,
       promptMode,
       acpEnabled: params.config?.acp?.enabled !== false,
       runtimeInfo,
@@ -1898,6 +1902,7 @@ export async function runEmbeddedAttempt(
         enforceFinalTag: params.enforceFinalTag,
         config: params.config,
         sessionKey: sandboxSessionKey,
+        activeProjectId: params.activeProjectId,
         sessionId: params.sessionId,
         agentId: sessionAgentId,
       });

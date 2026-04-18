@@ -369,36 +369,6 @@ function looksLikeInternalCliError(value: string | undefined): boolean {
   return Boolean(text) && INTERNAL_CLI_ERROR_RE.test(text);
 }
 
-function extractSafeFailureCliText(value: string | undefined): string {
-  const text = extractUserVisibleCliText(value);
-  if (!text) {
-    return "";
-  }
-  if (looksLikeInternalCliError(text) || looksLikeInternalCliError(value)) {
-    return "";
-  }
-  return text;
-}
-
-function looksLikeRecoverableCalendarCliFailure(
-  stdout: string | undefined,
-  stderr: string | undefined,
-): boolean {
-  const candidates = [
-    sanitizeCliText(stdout),
-    sanitizeCliText(stderr),
-    extractUserVisibleCliText(stdout),
-    extractUserVisibleCliText(stderr),
-  ].filter((value): value is string => Boolean(value));
-
-  return candidates.some((value) => {
-    if (looksLikeInternalCliError(value)) {
-      return false;
-    }
-    return RECOVERABLE_CALENDAR_CLI_FAILURE_PATTERNS.some((pattern) => pattern.test(value));
-  });
-}
-
 function looksLikeCalendarCliFailureSignal(
   stdout: string | undefined,
   stderr: string | undefined,
@@ -1125,7 +1095,10 @@ function extractCronReminderReferenceNowMs(raw: string): number | undefined {
 }
 
 function resolveCronReminderReferenceNowMs(
-  ctx: Pick<FinalizedMsgContext, "Provider" | "BodyForCommands" | "CommandBody" | "RawBody" | "Body">,
+  ctx: Pick<
+    FinalizedMsgContext,
+    "Provider" | "BodyForCommands" | "CommandBody" | "RawBody" | "Body"
+  >,
 ): number | undefined {
   if (ctx.Provider !== "cron-event") {
     return undefined;

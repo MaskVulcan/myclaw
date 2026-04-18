@@ -596,6 +596,7 @@ export async function handleToolExecutionEnd(
         toolName,
         agentId: ctx.params.agentId,
         sessionKey: ctx.params.sessionKey,
+        activeProjectId: ctx.params.activeProjectId,
         sessionId: ctx.params.sessionId,
         runId,
         toolCallId,

@@ -111,7 +111,7 @@ const runtimeCapture = vi.hoisted(() => {
     },
   };
 });
-const { defaultRuntime, resetRuntimeCapture } = runtimeCapture;
+const { resetRuntimeCapture } = runtimeCapture;
 
 vi.mock("../gateway/call.js", () => ({
   callGateway: (opts: unknown) => callGateway(opts as NodeInvokeCall),

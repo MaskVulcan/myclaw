@@ -5,6 +5,7 @@ import { resolveBootstrapWarningSignaturesSeen } from "../../agents/bootstrap-bu
 import { estimateMessagesTokens } from "../../agents/compaction.js";
 import { runWithModelFallback } from "../../agents/model-fallback.js";
 import { isCliProvider } from "../../agents/model-selection.js";
+import { sanitizeUserFacingText } from "../../agents/pi-embedded-helpers.js";
 import { compactEmbeddedPiSession, runEmbeddedPiAgent } from "../../agents/pi-embedded.js";
 import { resolveSandboxConfigForAgent, resolveSandboxRuntimeStatus } from "../../agents/sandbox.js";
 import {
@@ -25,10 +26,22 @@ import {
 import { readSessionMessages } from "../../gateway/session-utils.fs.js";
 import { logVerbose } from "../../globals.js";
 import { registerAgentRunContext } from "../../infra/agent-events.js";
+import {
+  buildPreCompactionFlushCandidate,
+  PRE_COMPACTION_FLUSH_SOURCE,
+} from "../../memory-lifecycle/capture-candidates.js";
+import { captureAndStageMemoryLifecycleCandidates } from "../../memory-lifecycle/capture.js";
+import { resolveMemoryLifecycleScope } from "../../memory-lifecycle/scope.js";
 import { resolveMemoryFlushPlan } from "../../plugins/memory-state.js";
 import type { TemplateContext } from "../templating.js";
 import type { VerboseLevel } from "../thinking.js";
-import type { GetReplyOptions } from "../types.js";
+import {
+  isSilentReplyPrefixText,
+  isSilentReplyText,
+  SILENT_REPLY_TOKEN,
+  stripSilentToken,
+} from "../tokens.js";
+import type { GetReplyOptions, ReplyPayload } from "../types.js";
 import {
   buildEmbeddedRunExecutionParams,
   resolveModelFallbackOptions,
@@ -67,6 +80,22 @@ export function resolveEffectivePromptTokens(
   // Flush gating projects the next input context by adding the previous
   // completion and the current user prompt estimate.
   return base + output + estimate;
+}
+
+function extractPersistableCaptureText(payloads: ReplyPayload[] | undefined): string | null {
+  const visibleParts = (payloads ?? [])
+    .filter((payload) => !payload.isError && !payload.isReasoning)
+    .map((payload) => sanitizeUserFacingText(payload.text ?? "").trim())
+    .filter(Boolean)
+    .map((text) => stripSilentToken(text, SILENT_REPLY_TOKEN))
+    .filter(Boolean)
+    .filter((text) => !isSilentReplyText(text, SILENT_REPLY_TOKEN))
+    .filter((text) => !isSilentReplyPrefixText(text, SILENT_REPLY_TOKEN));
+  if (visibleParts.length === 0) {
+    return null;
+  }
+  const joined = visibleParts.join("\n").trim();
+  return joined || null;
 }
 
 export type SessionTranscriptUsageSnapshot = {
@@ -678,7 +707,7 @@ export async function runMemoryFlushIfNeeded(params: {
     .join("\n\n");
   let postCompactionSessionId: string | undefined;
   try {
-    await runWithModelFallback({
+    const fallbackResult = await runWithModelFallback({
       ...resolveModelFallbackOptions(params.followupRun.run),
       runId: flushRunId,
       run: async (provider, model, runOptions) => {
@@ -700,6 +729,7 @@ export async function runMemoryFlushIfNeeded(params: {
           memoryFlushWritePath,
           prompt: activeMemoryFlushPlan.prompt,
           extraSystemPrompt: flushSystemPrompt,
+          disableTools: true,
           bootstrapPromptWarningSignaturesSeen,
           bootstrapPromptWarningSignature:
             bootstrapPromptWarningSignaturesSeen[bootstrapPromptWarningSignaturesSeen.length - 1],
@@ -721,6 +751,49 @@ export async function runMemoryFlushIfNeeded(params: {
         return result;
       },
     });
+    const captureText = extractPersistableCaptureText(fallbackResult.result.payloads);
+    if (captureText && params.followupRun.run.workspaceDir) {
+      const createdAt = new Date(memoryFlushNowMs).toISOString();
+      const candidateId = crypto.randomUUID();
+      const scope = resolveMemoryLifecycleScope({
+        sessionKey: params.followupRun.run.sessionKey ?? params.sessionKey,
+        sessionCtx: params.sessionCtx,
+        projectId: params.followupRun.run.activeProjectId,
+      });
+      const fallbackCandidate = buildPreCompactionFlushCandidate({
+        id: candidateId,
+        sourceRef: params.followupRun.run.sessionId,
+        sessionKey: params.followupRun.run.sessionKey ?? params.sessionKey,
+        agentId: params.followupRun.run.agentId,
+        workspaceDir: params.followupRun.run.workspaceDir,
+        createdAt,
+        captureText,
+        flushPlanRelativePath: memoryFlushWritePath,
+        scope,
+      });
+      await captureAndStageMemoryLifecycleCandidates({
+        cfg: params.cfg,
+        workspaceDir: params.followupRun.run.workspaceDir,
+        agentId: params.followupRun.run.agentId,
+        sessionKey: params.followupRun.run.sessionKey ?? params.sessionKey,
+        source: PRE_COMPACTION_FLUSH_SOURCE,
+        reason: "pre-compaction",
+        nowMs: memoryFlushNowMs,
+        metadata: {
+          candidateId,
+          createdAt,
+          sourceRef: params.followupRun.run.sessionId,
+          captureText,
+          flushPlanRelativePath: memoryFlushWritePath,
+          scope,
+          title: `Pre-Compaction Flush ${createdAt}`,
+        },
+        fallbackCandidates: fallbackCandidate ? [fallbackCandidate] : [],
+        stageMetadata: {
+          flushPlanRelativePath: memoryFlushWritePath,
+        },
+      });
+    }
     let memoryFlushCompactionCount =
       activeSessionEntry?.compactionCount ??
       (params.sessionKey ? activeSessionStore?.[params.sessionKey]?.compactionCount : 0) ??

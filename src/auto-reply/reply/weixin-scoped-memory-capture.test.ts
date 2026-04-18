@@ -13,6 +13,8 @@ let maybeEnqueueWeixinScopedMemoryCapture: typeof import("./weixin-scoped-memory
 let resolveWeixinScopedMemoryCaptureCandidate: typeof import("./weixin-scoped-memory-capture.js").resolveWeixinScopedMemoryCaptureCandidate;
 let runWeixinScopedMemoryCaptureTurn: typeof import("./weixin-scoped-memory-capture.js").runWeixinScopedMemoryCaptureTurn;
 let scoreWeixinScopedMemoryCapture: typeof import("./weixin-scoped-memory-capture.js").scoreWeixinScopedMemoryCapture;
+let clearMemoryPluginState: typeof import("../../plugins/memory-state.js").clearMemoryPluginState;
+let registerMemoryCaptureProvider: typeof import("../../plugins/memory-state.js").registerMemoryCaptureProvider;
 
 async function loadFreshModuleForTest() {
   vi.resetModules();
@@ -48,6 +50,8 @@ async function loadFreshModuleForTest() {
     runWeixinScopedMemoryCaptureTurn,
     scoreWeixinScopedMemoryCapture,
   } = await import("./weixin-scoped-memory-capture.js"));
+  ({ clearMemoryPluginState, registerMemoryCaptureProvider } =
+    await import("../../plugins/memory-state.js"));
 }
 
 function createWeixinSessionContext(overrides: Record<string, unknown> = {}) {
@@ -84,6 +88,7 @@ describe("weixin scoped memory capture", () => {
       meta: { agentMeta: { sessionId: "wx-memory-test" } },
     });
     await loadFreshModuleForTest();
+    clearMemoryPluginState();
   });
 
   it("scores durable preference turns above the capture threshold", () => {
@@ -121,16 +126,18 @@ describe("weixin scoped memory capture", () => {
 
     expect(candidate).not.toBeNull();
     expect(candidate?.score).toBeGreaterThanOrEqual(2);
-    expect(candidate?.targetRelativePath).toBe(".openclaw/weixin-dm-memory/primary/wx-user-1.md");
+    expect(candidate?.targetRelativePath).toBe(
+      "memory/scopes/users/openclaw-weixin/primary/wx-user-1.md",
+    );
     expect(candidate?.followupRun.prompt).toContain(
-      "Target file: .openclaw/weixin-dm-memory/primary/wx-user-1.md",
+      "Target scope file: memory/scopes/users/openclaw-weixin/primary/wx-user-1.md",
     );
     expect(candidate?.followupRun.prompt).toContain("Current user message:");
     expect(candidate?.followupRun.run.sessionKey).toBe(
       "agent:main:openclaw-weixin:primary:direct:wx-user-1:thread:0",
     );
     expect(candidate?.followupRun.run.extraSystemPrompt).toContain(
-      "Do not write DM-specific notes into shared MEMORY.md.",
+      "Do not call tools or try to write files directly.",
     );
     expect(candidate?.followupRun.run.thinkLevel).toBe("off");
   });
@@ -193,11 +200,15 @@ describe("weixin scoped memory capture", () => {
     const tempDir = await fs.mkdtemp(path.join(tmpdir(), "wx-memory-capture-"));
     const sessionFile = path.join(tempDir, "wx-memory-test.jsonl");
     await fs.writeFile(sessionFile, '{"message":{"role":"user","content":"test"}}\n', "utf8");
+    runEmbeddedPiAgentMock.mockResolvedValueOnce({
+      payloads: [{ text: "- 以后默认直接答，少废话。" }],
+      meta: { agentMeta: { sessionId: "wx-memory-test" } },
+    });
 
     const followupRun = createMockFollowupRun({
       prompt: buildWeixinScopedMemoryCapturePrompt({
         cfg: {},
-        targetRelativePath: ".openclaw/weixin-dm-memory/primary/wx-user-1.md",
+        targetRelativePath: "memory/scopes/users/openclaw-weixin/primary/wx-user-1.md",
         userText: "记住：以后默认直接答。",
         assistantText: "我会记住。",
       }),
@@ -224,10 +235,132 @@ describe("weixin scoped memory capture", () => {
         trigger: "memory",
         sessionKey: "agent:main:openclaw-weixin:primary:direct:wx-user-1:thread:0",
         sessionFile,
+        disableTools: true,
         thinkLevel: "off",
         prompt: expect.stringContaining("Current user message:"),
       }),
     );
+    const persistedMemoryPath = path.join(
+      tempDir,
+      "memory/scopes/users/openclaw-weixin/primary/wx-user-1.md",
+    );
+    const persistedMemory = await fs.readFile(persistedMemoryPath, "utf-8");
+    expect(persistedMemory).toContain("# User Scoped Memory");
+    expect(persistedMemory).toContain("以后默认直接答，少废话");
     await expect(fs.access(sessionFile)).rejects.toThrow();
+  });
+
+  it("forwards activeProjectId into the capture turn runtime", async () => {
+    const tempDir = await fs.mkdtemp(path.join(tmpdir(), "wx-memory-project-"));
+    const sessionFile = path.join(tempDir, "wx-memory-project.jsonl");
+    await fs.writeFile(sessionFile, '{"message":{"role":"user","content":"test"}}\n', "utf8");
+    runEmbeddedPiAgentMock.mockResolvedValueOnce({
+      payloads: [{ text: "- 以后默认直接答，少废话。" }],
+      meta: { agentMeta: { sessionId: "wx-memory-project" } },
+    });
+
+    const followupRun = createMockFollowupRun({
+      prompt: buildWeixinScopedMemoryCapturePrompt({
+        cfg: {},
+        targetRelativePath: "memory/scopes/users/openclaw-weixin/primary/wx-user-1.md",
+        userText: "记住：以后默认直接答。",
+        assistantText: "我会记住。",
+      }),
+      run: {
+        agentId: "main",
+        sessionId: "wx-memory-project",
+        sessionKey: "agent:main:openclaw-weixin:primary:direct:wx-user-1:thread:0",
+        sessionFile,
+        workspaceDir: tempDir,
+        messageProvider: "openclaw-weixin",
+        provider: "anthropic",
+        model: "claude",
+        timeoutMs: 10_000,
+        thinkLevel: "off",
+        verboseLevel: "off",
+        reasoningLevel: "off",
+        activeProjectId: "apollo",
+      },
+    });
+
+    await runWeixinScopedMemoryCaptureTurn(followupRun);
+
+    expect(runEmbeddedPiAgentMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        activeProjectId: "apollo",
+      }),
+    );
+  });
+
+  it("uses registered capture providers before the local fallback candidate", async () => {
+    const tempDir = await fs.mkdtemp(path.join(tmpdir(), "wx-memory-provider-"));
+    const sessionFile = path.join(tempDir, "wx-memory-provider.jsonl");
+    await fs.writeFile(sessionFile, '{"message":{"role":"user","content":"test"}}\n', "utf8");
+    runEmbeddedPiAgentMock.mockResolvedValueOnce({
+      payloads: [{ text: "- fallback candidate text" }],
+      meta: { agentMeta: { sessionId: "wx-memory-provider" } },
+    });
+    registerMemoryCaptureProvider("test-provider", {
+      async capture() {
+        return [
+          {
+            id: "provider-weixin-candidate",
+            source: "test-provider",
+            agentId: "main",
+            workspaceDir: tempDir,
+            sessionKey: "agent:main:openclaw-weixin:primary:direct:wx-user-1:thread:0",
+            scope: {
+              visibility: "private",
+              userId: "wx-user-1",
+              channelId: "openclaw-weixin",
+              chatId: "wx-user-1",
+              sessionKey: "agent:main:openclaw-weixin:primary:direct:wx-user-1:thread:0",
+            },
+            memoryType: "preference",
+            durability: "durable",
+            sensitivity: "private",
+            confidence: 0.93,
+            text: "provider candidate text",
+            createdAt: "2026-04-16T12:00:00.000Z",
+            metadata: {
+              relativePath: "memory/scopes/users/openclaw-weixin/primary/wx-user-1.md",
+              title: "Provider Weixin Memory",
+            },
+          },
+        ];
+      },
+    });
+
+    const followupRun = createMockFollowupRun({
+      prompt: buildWeixinScopedMemoryCapturePrompt({
+        cfg: {},
+        targetRelativePath: "memory/scopes/users/openclaw-weixin/primary/wx-user-1.md",
+        userText: "记住：以后默认直接答。",
+        assistantText: "我会记住。",
+      }),
+      run: {
+        agentId: "main",
+        sessionId: "wx-memory-provider",
+        sessionKey: "agent:main:openclaw-weixin:primary:direct:wx-user-1:thread:0",
+        sessionFile,
+        workspaceDir: tempDir,
+        messageProvider: "openclaw-weixin",
+        provider: "anthropic",
+        model: "claude",
+        timeoutMs: 10_000,
+        thinkLevel: "off",
+        verboseLevel: "off",
+        reasoningLevel: "off",
+      },
+    });
+
+    await runWeixinScopedMemoryCaptureTurn(followupRun);
+
+    const persistedMemory = await fs.readFile(
+      path.join(tempDir, "memory/scopes/users/openclaw-weixin/primary/wx-user-1.md"),
+      "utf-8",
+    );
+    expect(persistedMemory).toContain("provider candidate text");
+    expect(persistedMemory).not.toContain("fallback candidate text");
   });
 });

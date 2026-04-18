@@ -17,12 +17,22 @@ let openResponsesTesting: {
     responseId: string,
     sessionKey: string,
     now: number,
-    scope?: { authSubject: string; agentId: string; requestedSessionKey?: string },
+    scope?: {
+      authSubject: string;
+      agentId: string;
+      requestedSessionKey?: string;
+      activeProjectId?: string;
+    },
   ): void;
   lookupResponseSessionAt(
     responseId: string | undefined,
     now: number,
-    scope?: { authSubject: string; agentId: string; requestedSessionKey?: string },
+    scope?: {
+      authSubject: string;
+      agentId: string;
+      requestedSessionKey?: string;
+      activeProjectId?: string;
+    },
   ): string | undefined;
   getResponseSessionIds(): string[];
 };
@@ -261,6 +271,19 @@ describe("OpenResponses HTTP API (e2e)", () => {
         "webchat",
       );
       await ensureResponseConsumed(resHeader);
+
+      mockAgentOnce([{ text: "hello" }]);
+      const resProject = await postResponses(
+        port,
+        { model: "openclaw", input: "hi" },
+        { "x-openclaw-project-id": "apollo" },
+      );
+      expect(resProject.status).toBe(200);
+      const optsProject = (agentCommand.mock.calls[0] as unknown[] | undefined)?.[0] as
+        | { activeProjectId?: string }
+        | undefined;
+      expect(optsProject?.activeProjectId).toBe("apollo");
+      await ensureResponseConsumed(resProject);
 
       mockAgentOnce([{ text: "hello" }]);
       const resModel = await postResponses(port, { model: "openclaw/beta", input: "hi" });
@@ -825,6 +848,53 @@ describe("OpenResponses HTTP API (e2e)", () => {
       | { sessionKey?: string }
       | undefined;
     expect(secondOpts?.sessionKey).toBe(firstOpts?.sessionKey);
+    await ensureResponseConsumed(secondResponse);
+  });
+
+  it("does not reuse the prior session when activeProjectId changes", async () => {
+    const port = enabledPort;
+    agentCommand.mockClear();
+    agentCommand.mockResolvedValueOnce({
+      payloads: [{ text: "First turn." }],
+    } as never);
+
+    const firstResponse = await postResponses(
+      port,
+      {
+        stream: false,
+        model: "openclaw",
+        input: "hello",
+      },
+      { "x-openclaw-project-id": "apollo" },
+    );
+    expect(firstResponse.status).toBe(200);
+    const firstJson = (await firstResponse.json()) as { id?: string };
+    const firstOpts = (agentCommand.mock.calls[0] as unknown[] | undefined)?.[0] as
+      | { sessionKey?: string; activeProjectId?: string }
+      | undefined;
+    expect(firstOpts?.activeProjectId).toBe("apollo");
+
+    agentCommand.mockResolvedValueOnce({
+      payloads: [{ text: "Second turn." }],
+    } as never);
+
+    const secondResponse = await postResponses(
+      port,
+      {
+        stream: false,
+        model: "openclaw",
+        previous_response_id: firstJson.id,
+        input: "hello again",
+      },
+      { "x-openclaw-project-id": "zeus" },
+    );
+    expect(secondResponse.status).toBe(200);
+    const secondOpts = (agentCommand.mock.calls[1] as unknown[] | undefined)?.[0] as
+      | { sessionKey?: string; activeProjectId?: string }
+      | undefined;
+    expect(secondOpts?.activeProjectId).toBe("zeus");
+    expect(secondOpts?.sessionKey).toBeTruthy();
+    expect(secondOpts?.sessionKey).not.toBe(firstOpts?.sessionKey);
     await ensureResponseConsumed(secondResponse);
   });
 

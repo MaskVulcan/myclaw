@@ -14,6 +14,7 @@ import { callGatewayTool } from "./tools/gateway.js";
 export type HookContext = {
   agentId?: string;
   sessionKey?: string;
+  activeProjectId?: string;
   /** Ephemeral session UUID — regenerated on /new and /reset. */
   sessionId?: string;
   runId?: string;
@@ -187,6 +188,7 @@ export async function runBeforeToolCallHook(args: {
       toolName,
       ...(args.ctx?.agentId && { agentId: args.ctx.agentId }),
       ...(args.ctx?.sessionKey && { sessionKey: args.ctx.sessionKey }),
+      ...(args.ctx?.activeProjectId && { activeProjectId: args.ctx.activeProjectId }),
       ...(args.ctx?.sessionId && { sessionId: args.ctx.sessionId }),
       ...(args.ctx?.runId && { runId: args.ctx.runId }),
       ...(args.toolCallId && { toolCallId: args.toolCallId }),

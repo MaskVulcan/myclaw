@@ -7,7 +7,7 @@ import { DEFAULT_MEMORY_ALT_FILENAME, DEFAULT_MEMORY_FILENAME } from "./workspac
 
 const WEIXIN_PROVIDER_ID = "openclaw-weixin";
 const THREAD_SUFFIX_REGEX = /^(.*)(?::(?:thread|topic):\d+)$/i;
-const SCOPED_MEMORY_ROOT_SEGMENTS = [".openclaw", "weixin-dm-memory"] as const;
+const SCOPED_MEMORY_ROOT_SEGMENTS = ["memory", "scopes", "users", WEIXIN_PROVIDER_ID] as const;
 const SHARED_MEMORY_FILE_NAMES = new Set([DEFAULT_MEMORY_FILENAME, DEFAULT_MEMORY_ALT_FILENAME]);
 export const WEIXIN_DM_SCOPED_MEMORY_BOOTSTRAP_NAME = "WEIXIN-DM-MEMORY.md";
 
@@ -68,16 +68,16 @@ function encodePathSegment(value: string): string {
 
 function buildScopedMemoryTemplate(scope: WeixinDirectSessionScope): string {
   return [
-    "# Weixin DM Scoped Memory",
+    "# Weixin User Scoped Memory",
     "",
     `Channel: ${WEIXIN_PROVIDER_ID}`,
     `Account: ${scope.accountId}`,
     `Peer: ${scope.peerId}`,
     "",
-    "Use this file for durable notes, preferences, defaults, and follow-up context that belong only to this one Weixin direct chat.",
-    "Keep it concise. Do not store this DM-specific memory in the shared workspace MEMORY.md.",
+    "Use this file for durable notes, preferences, defaults, and follow-up context that belong only to this one Weixin direct chat user scope.",
+    "Keep it concise. Do not store this user-specific memory in the shared workspace MEMORY.md.",
     "",
-    "## Durable Notes",
+    "## User Scoped Memory",
     "",
   ].join("\n");
 }

@@ -361,6 +361,7 @@ export function runAgentAttempt(params: {
   return runEmbeddedPiAgent({
     sessionId: params.sessionId,
     sessionKey: params.sessionKey,
+    activeProjectId: params.opts.activeProjectId,
     agentId: params.sessionAgentId,
     trigger: "user",
     messageChannel: params.messageChannel,

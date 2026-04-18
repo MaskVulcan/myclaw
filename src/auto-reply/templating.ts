@@ -114,6 +114,8 @@ export type MsgContext = {
   /** Human label for channel-like group conversations (e.g. #general, #support). */
   GroupChannel?: string;
   GroupSpace?: string;
+  /** Trusted explicit project scope bound to the current inbound turn. */
+  ProjectId?: string;
   GroupMembers?: string;
   GroupSystemPrompt?: string;
   /** Untrusted metadata that must not be treated as system instructions. */

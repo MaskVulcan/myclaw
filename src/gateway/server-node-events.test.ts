@@ -66,10 +66,15 @@ vi.mock("../commands/agent.js", () => ({
   agentCommand: ingressAgentCommandMock,
   agentCommandFromIngress: ingressAgentCommandMock,
 }));
-vi.mock("../config/config.js", () => ({
-  loadConfig: vi.fn(() => ({ session: { mainKey: "agent:main:main" } })),
-  STATE_DIR: "/tmp/openclaw-state",
-}));
+vi.mock("../config/config.js", async (importOriginal) => {
+  return await mergeMockedModule(
+    await importOriginal<typeof import("../config/config.js")>(),
+    () => ({
+      loadConfig: vi.fn(() => ({ session: { mainKey: "agent:main:main" } })),
+      STATE_DIR: "/tmp/openclaw-state",
+    }),
+  );
+});
 vi.mock("../config/sessions.js", () => ({
   updateSessionStore: vi.fn(),
 }));
@@ -495,6 +500,27 @@ describe("voice transcript events", () => {
     );
   });
 
+  it("forwards explicit activeProjectId on voice transcripts", async () => {
+    const ctx = buildCtx();
+
+    await handleNodeEvent(ctx, "node-v-project", {
+      event: "voice.transcript",
+      payloadJSON: JSON.stringify({
+        text: "project transcript",
+        sessionKey: "voice-project-session",
+        activeProjectId: "apollo",
+      }),
+    });
+
+    expect(agentCommandMock).toHaveBeenCalledTimes(1);
+    const [opts] = agentCommandMock.mock.calls[0] ?? [];
+    expect(opts).toMatchObject({
+      message: "project transcript",
+      activeProjectId: "apollo",
+      sessionKey: "voice-project-session",
+    });
+  });
+
   it("does not block agent dispatch when session-store touch fails", async () => {
     const warn = vi.fn();
     const ctx = buildCtx();
@@ -798,5 +824,26 @@ describe("agent request events", () => {
       to: "123",
     });
     expect(opts.runId).toBe(opts.sessionId);
+  });
+
+  it("forwards explicit activeProjectId on agent requests", async () => {
+    const ctx = buildCtx();
+
+    await handleNodeEvent(ctx, "node-project-hit", {
+      event: "agent.request",
+      payloadJSON: JSON.stringify({
+        message: "project route",
+        sessionKey: "agent:main:main",
+        activeProjectId: "apollo",
+      }),
+    });
+
+    expect(agentCommandMock).toHaveBeenCalledTimes(1);
+    const [opts] = agentCommandMock.mock.calls[0] ?? [];
+    expect(opts).toMatchObject({
+      message: "project route",
+      sessionKey: "agent:main:main",
+      activeProjectId: "apollo",
+    });
   });
 });

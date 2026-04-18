@@ -118,6 +118,8 @@ export type OpenClawPluginToolContext = {
   agentDir?: string;
   agentId?: string;
   sessionKey?: string;
+  /** Trusted active project scope for the current run, if one is explicitly bound. */
+  activeProjectId?: string;
   /** Ephemeral session UUID — regenerated on /new and /reset. Use for per-conversation isolation. */
   sessionId?: string;
   browser?: {
@@ -1699,10 +1701,40 @@ export type OpenClawPluginApi = {
   registerMemoryPromptSection: (
     builder: import("./memory-state.js").MemoryPromptSectionBuilder,
   ) => void;
+  /** Register the primary capability bundle for this memory plugin (exclusive slot). */
+  registerMemoryCapability: (
+    capability: import("./memory-state.js").MemoryPluginCapability,
+  ) => void;
   /** Register the pre-compaction flush plan resolver for this memory plugin (exclusive slot). */
   registerMemoryFlushPlan: (resolver: import("./memory-state.js").MemoryFlushPlanResolver) => void;
   /** Register the active memory runtime adapter for this memory plugin (exclusive slot). */
   registerMemoryRuntime: (runtime: import("./memory-state.js").MemoryPluginRuntime) => void;
+  /** Register an additional searchable corpus supplement for this memory plugin. */
+  registerMemoryCorpusSupplement: (
+    supplement: import("./memory-state.js").MemoryCorpusSupplement,
+  ) => void;
+  /** Register a prompt supplement that appends memory-specific prompt hints. */
+  registerMemoryPromptSupplement: (
+    builder: import("./memory-state.js").MemoryPromptSectionBuilder,
+  ) => void;
+  /** Register a lifecycle capture provider for this memory plugin. */
+  registerMemoryCaptureProvider: (
+    provider: import("./memory-state.js").MemoryCaptureProvider,
+  ) => void;
+  /** Register a persist observer for post-write memory feedback and audit hooks. */
+  registerMemoryPersistObserver: (
+    observer: import("./memory-state.js").MemoryPersistObserver,
+  ) => void;
+  /** Register a maintenance job for this memory plugin. */
+  registerMemoryMaintenanceJob: (job: import("./memory-state.js").MemoryMaintenanceJob) => void;
+  /** Register a promotion policy for this memory plugin. */
+  registerMemoryPromotionPolicy: (
+    policy: import("./memory-state.js").MemoryPromotionPolicy,
+  ) => void;
+  /** Register a governance policy for this memory plugin. */
+  registerMemoryGovernancePolicy: (
+    policy: import("./memory-state.js").MemoryGovernancePolicy,
+  ) => void;
   /** Register a memory embedding provider adapter. Multiple adapters may coexist. */
   registerMemoryEmbeddingProvider: (
     adapter: import("./memory-embedding-providers.js").MemoryEmbeddingProviderAdapter,
@@ -2079,6 +2111,8 @@ export type PluginHookMessageSentEvent = {
 export type PluginHookToolContext = {
   agentId?: string;
   sessionKey?: string;
+  /** Trusted active project scope for the current run, if one is explicitly bound. */
+  activeProjectId?: string;
   /** Ephemeral session UUID — regenerated on /new and /reset. */
   sessionId?: string;
   /** Stable run identifier for this agent invocation. */

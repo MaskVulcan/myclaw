@@ -23,6 +23,12 @@ describe("buildPromptSection", () => {
     expect(result[1]).toContain("run memory_search");
     expect(result[1]).toContain("then use memory_get");
     expect(result).toContain(
+      "When memory_search returns a citation or preferredGet range, follow it with memory_get(path, from, lines) for that exact span instead of opening the whole note.",
+    );
+    expect(result).toContain(
+      "If Project Context indicates an active project, prefer matching project-scoped memory and structured project state before falling back to shared MEMORY.md for blockers, decisions, status, and next steps.",
+    );
+    expect(result).toContain(
       "Citations: include Source: <path#line> when it helps the user verify memory snippets.",
     );
     expect(result).toContain(
@@ -32,6 +38,20 @@ describe("buildPromptSection", () => {
       "When the current turn establishes durable user-specific preferences, defaults, principles, persona facts, or ongoing goals, update that session-scoped memory file instead of leaving the fact only in chat history.",
     );
     expect(result.at(-1)).toBe("");
+  });
+
+  it("surfaces active project binding and generated prefetch guidance when present", () => {
+    const result = buildPromptSection({
+      availableTools: new Set(["memory_search", "memory_get"]),
+      activeProjectId: "apollo",
+      contextFiles: [{ path: "memory/prefetch/current.md", content: "prefetch" }],
+    });
+    expect(result).toContain(
+      "Current project binding: apollo. Search and read that project's scoped memory before broader shared recall.",
+    );
+    expect(result).toContain(
+      "If Project Context includes memory/prefetch/current.md, treat it as a generated recall starter and re-open the cited memory files directly when exact details matter.",
+    );
   });
 
   it("limits the guidance to memory_search when only search is available", () => {
@@ -62,26 +82,57 @@ describe("buildPromptSection", () => {
 describe("plugin registration", () => {
   it("registers memory tools + cli through extension-local modules", () => {
     const registerTool = vi.fn();
-    const registerMemoryPromptSection = vi.fn();
-    const registerMemoryFlushPlan = vi.fn();
-    const registerMemoryRuntime = vi.fn();
+    const registerMemoryCapability = vi.fn();
+    const registerMemoryCaptureProvider = vi.fn();
+    const registerMemoryPersistObserver = vi.fn();
+    const registerMemoryCorpusSupplement = vi.fn();
+    const registerMemoryMaintenanceJob = vi.fn();
+    const registerMemoryPromotionPolicy = vi.fn();
     const registerMemoryEmbeddingProvider = vi.fn();
     const registerCli = vi.fn();
+    const on = vi.fn();
     const api = {
       registerTool,
-      registerMemoryPromptSection,
-      registerMemoryFlushPlan,
-      registerMemoryRuntime,
+      registerMemoryCapability,
+      registerMemoryCaptureProvider,
+      registerMemoryPersistObserver,
+      registerMemoryCorpusSupplement,
+      registerMemoryMaintenanceJob,
+      registerMemoryPromotionPolicy,
       registerMemoryEmbeddingProvider,
       registerCli,
+      on,
     };
 
     plugin.register(api as never);
 
-    expect(registerMemoryPromptSection).toHaveBeenCalledWith(buildPromptSection);
-    expect(registerMemoryFlushPlan).toHaveBeenCalledWith(buildMemoryFlushPlan);
-    expect(registerMemoryRuntime).toHaveBeenCalledWith(memoryRuntime);
+    expect(registerMemoryCapability).toHaveBeenCalledWith({
+      orchestrator: expect.any(Object),
+      promptBuilder: buildPromptSection,
+      flushPlanResolver: buildMemoryFlushPlan,
+      runtime: memoryRuntime,
+      publicArtifacts: expect.any(Object),
+      prefetchProvider: expect.any(Object),
+    });
+    expect(registerMemoryCaptureProvider).toHaveBeenCalledTimes(1);
+    expect(registerMemoryPersistObserver).toHaveBeenCalledTimes(1);
+    expect(registerMemoryCorpusSupplement).toHaveBeenCalledTimes(1);
+    expect(registerMemoryMaintenanceJob).toHaveBeenCalledTimes(8);
+    expect(registerMemoryMaintenanceJob.mock.calls.map((call) => call[0]?.id)).toEqual([
+      "archive-rollup",
+      "graph-rebuild",
+      "daily-digest",
+      "morning-brief",
+      "evaluate-memory",
+      "adjust-memory-policy",
+      "freshness-heartbeat",
+      "night-work-roi",
+    ]);
+    expect(registerMemoryPromotionPolicy).toHaveBeenCalledTimes(1);
     expect(registerMemoryEmbeddingProvider).toHaveBeenCalledTimes(6);
+    expect(on).toHaveBeenCalledWith("subagent_ended", expect.any(Function));
+    expect(on).toHaveBeenCalledWith("after_tool_call", expect.any(Function));
+    expect(on).toHaveBeenCalledWith("session_start", expect.any(Function));
     expect(registerTool).toHaveBeenCalledTimes(2);
     expect(registerTool.mock.calls[0]?.[1]).toEqual({ names: ["memory_search"] });
     expect(registerTool.mock.calls[1]?.[1]).toEqual({ names: ["memory_get"] });

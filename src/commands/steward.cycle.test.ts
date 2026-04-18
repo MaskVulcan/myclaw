@@ -106,6 +106,38 @@ describe("stewardCycleCommand", () => {
         ingest?: { memoryCandidates?: number; skillCandidates?: number; ledgerPaths?: string[] };
         curate?: { createdNotes?: number; ledgerPaths?: string[] };
         maintain?: { ledgerPaths?: string[] };
+        archiveMemory?: {
+          archivePaths?: string[];
+          artifactPaths?: string[];
+          ledgerPaths?: string[];
+          archivedDailyNotes?: number;
+        };
+        graphRebuild?: {
+          materializedPath?: string;
+          snapshotPath?: string;
+          artifactPaths?: string[];
+          ledgerPaths?: string[];
+          totals?: { entityCount?: number; relationCount?: number };
+        };
+        digest?: { digestPath?: string; artifactPaths?: string[]; ledgerPaths?: string[] };
+        morningBrief?: {
+          briefPath?: string;
+          artifactPaths?: string[];
+          ledgerPaths?: string[];
+          summary?: { topPriorities?: number; attentionItems?: number };
+        };
+        evaluateMemory?: { snapshotPath?: string; ledgerPaths?: string[] };
+        adjustMemoryPolicy?: { policyPath?: string; ledgerPaths?: string[]; changed?: boolean };
+        freshness?: {
+          artifactPaths?: string[];
+          ledgerPaths?: string[];
+          summary?: { planes?: { stale?: number }; jobs?: { stale?: number } };
+        };
+        nightRoi?: {
+          artifactPaths?: string[];
+          ledgerPaths?: string[];
+          totals?: { productiveRuns?: number; runCount?: number };
+        };
         incubateSkills?: { readyClusters?: number; ledgerPaths?: string[] };
         promoteSkills?: { promotedSkills?: number; ledgerPaths?: string[] };
       };
@@ -120,6 +152,48 @@ describe("stewardCycleCommand", () => {
       expect(payload.ingest?.ledgerPaths).toEqual([]);
       expect(payload.curate?.ledgerPaths).toEqual([]);
       expect(payload.maintain?.ledgerPaths).toEqual([]);
+      expect(payload.archiveMemory?.archivePaths).toEqual([]);
+      expect(payload.archiveMemory?.artifactPaths).toEqual([
+        "memory/artifacts/archive-rollups/2026-04-02.json",
+      ]);
+      expect(payload.archiveMemory?.ledgerPaths).toEqual([]);
+      expect(payload.archiveMemory?.archivedDailyNotes).toBe(0);
+      expect(payload.graphRebuild?.materializedPath).toBe("memory/ontology/materialized.jsonl");
+      expect(payload.graphRebuild?.snapshotPath).toBe("memory/ontology/snapshots/2026-04-02.json");
+      expect(payload.graphRebuild?.artifactPaths).toEqual([
+        "memory/artifacts/graph-rebuild/2026-04-02.json",
+        "memory/artifacts/graph-rebuild/2026-04-02.md",
+      ]);
+      expect(payload.graphRebuild?.ledgerPaths).toEqual([]);
+      expect(payload.graphRebuild?.totals?.entityCount).toBeGreaterThanOrEqual(1);
+      expect(payload.digest?.digestPath).toBe("memory/digests/2026-04-02.md");
+      expect(payload.digest?.artifactPaths).toEqual(["memory/artifacts/digests/2026-04-02.json"]);
+      expect(payload.digest?.ledgerPaths).toEqual([]);
+      expect(payload.morningBrief?.briefPath).toBe("memory/briefs/2026-04-02.md");
+      expect(payload.morningBrief?.artifactPaths).toEqual([
+        "memory/artifacts/morning-brief/2026-04-02.json",
+      ]);
+      expect(payload.morningBrief?.ledgerPaths).toEqual([]);
+      expect(payload.morningBrief?.summary?.topPriorities).toBeGreaterThanOrEqual(1);
+      expect(payload.evaluateMemory?.snapshotPath).toBe(
+        "memory/steward/evaluations/2026-04-02.json",
+      );
+      expect(payload.evaluateMemory?.ledgerPaths).toEqual([]);
+      expect(payload.adjustMemoryPolicy?.policyPath).toBe("memory/policies/current.json");
+      expect(payload.adjustMemoryPolicy?.ledgerPaths).toEqual([]);
+      expect(payload.adjustMemoryPolicy?.changed).toBe(true);
+      expect(payload.freshness?.artifactPaths).toEqual([
+        "memory/artifacts/freshness-report.json",
+        "memory/artifacts/freshness-report.md",
+      ]);
+      expect(payload.freshness?.ledgerPaths).toEqual([]);
+      expect(payload.freshness?.summary?.planes?.stale).toBeGreaterThanOrEqual(0);
+      expect(payload.nightRoi?.artifactPaths).toEqual([
+        "memory/artifacts/night-roi/2026-04-02.json",
+        "memory/artifacts/night-roi/2026-04-02.md",
+      ]);
+      expect(payload.nightRoi?.ledgerPaths).toEqual([]);
+      expect(payload.nightRoi?.totals?.runCount).toBeGreaterThanOrEqual(1);
       expect(payload.incubateSkills?.ledgerPaths).toEqual([]);
       expect(payload.promoteSkills?.ledgerPaths).toEqual([]);
       expect(fs.existsSync(path.join(workspaceDir, "memory"))).toBe(false);

@@ -2,10 +2,9 @@
  * Session memory hook handler
  *
  * Saves session context to memory when /new or /reset command is triggered
- * Creates a new dated memory file with LLM-generated slug
+ * Creates a scoped session memory artifact with LLM-generated slug
  */
 
-import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import {
@@ -14,13 +13,18 @@ import {
 } from "../../../agents/agent-scope.js";
 import type { OpenClawConfig } from "../../../config/config.js";
 import { resolveStateDir } from "../../../config/paths.js";
-import { writeFileWithinRoot } from "../../../infra/fs-safe.js";
 import { createSubsystemLogger } from "../../../logging/subsystem.js";
+import {
+  buildSessionBoundaryCaptureCandidate,
+  SESSION_BOUNDARY_SOURCE,
+} from "../../../memory-lifecycle/capture-candidates.js";
+import { captureAndStageMemoryLifecycleCandidates } from "../../../memory-lifecycle/capture.js";
 import {
   parseAgentSessionKey,
   resolveAgentIdFromSessionKey,
   toAgentStoreSessionKey,
 } from "../../../routing/session-key.js";
+import { normalizeHyphenSlug } from "../../../shared/string-normalization.js";
 import { resolveHookConfig } from "../../config.js";
 import type { HookHandler } from "../../hooks.js";
 import { generateSlugViaLLM } from "../../llm-slug-generator.js";
@@ -45,6 +49,23 @@ function resolveDisplaySessionKey(params: {
     agentId: workspaceAgentId,
     requestKey: parsed.rest,
   });
+}
+
+function buildSessionScopedRelativePath(params: {
+  dateStr: string;
+  slug: string;
+  sessionId: string;
+}): string {
+  const normalizedSlug = normalizeHyphenSlug(params.slug) || "session";
+  const normalizedSessionId =
+    normalizeHyphenSlug(params.sessionId).replace(/-/g, "").slice(-8) || "session";
+  return path.posix.join(
+    "memory",
+    "scopes",
+    "sessions",
+    params.dateStr,
+    `${normalizedSlug}-${normalizedSessionId}.md`,
+  );
 }
 
 /**
@@ -77,8 +98,6 @@ const saveSessionToMemory: HookHandler = async (event) => {
       workspaceDir: contextWorkspaceDir,
       sessionKey: event.sessionKey,
     });
-    const memoryDir = path.join(workspaceDir, "memory");
-    await fs.mkdir(memoryDir, { recursive: true });
 
     // Get today's date for filename
     const now = new Date(event.timestamp);
@@ -165,14 +184,6 @@ const saveSessionToMemory: HookHandler = async (event) => {
       log.debug("Using fallback timestamp slug", { slug });
     }
 
-    // Create filename with date and slug
-    const filename = `${dateStr}-${slug}.md`;
-    const memoryFilePath = path.join(memoryDir, filename);
-    log.debug("Memory file path resolved", {
-      filename,
-      path: memoryFilePath.replace(os.homedir(), "~"),
-    });
-
     // Format time as HH:MM:SS UTC
     const timeStr = now.toISOString().split("T")[1].split(".")[0];
 
@@ -180,31 +191,55 @@ const saveSessionToMemory: HookHandler = async (event) => {
     const sessionId = (sessionEntry.sessionId as string) || "unknown";
     const source = (context.commandSource as string) || "unknown";
 
-    // Build Markdown entry
-    const entryParts = [
-      `# Session: ${dateStr} ${timeStr} UTC`,
-      "",
-      `- **Session Key**: ${displaySessionKey}`,
-      `- **Session ID**: ${sessionId}`,
-      `- **Source**: ${source}`,
-      "",
-    ];
-
-    // Include conversation content if available
-    if (sessionContent) {
-      entryParts.push("## Conversation Summary", "", sessionContent, "");
-    }
-
-    const entry = entryParts.join("\n");
-
-    // Write under memory root with alias-safe file validation.
-    await writeFileWithinRoot({
-      rootDir: memoryDir,
-      relativePath: filename,
-      data: entry,
-      encoding: "utf-8",
+    const relativePath = buildSessionScopedRelativePath({
+      dateStr,
+      slug,
+      sessionId,
     });
-    log.debug("Memory file written successfully");
+    const memoryFilePath = path.join(workspaceDir, relativePath);
+    log.debug("Session scoped memory path resolved", {
+      relativePath,
+      path: memoryFilePath.replace(os.homedir(), "~"),
+    });
+
+    const candidateId = `${sessionId}:${dateStr}:${slug}`;
+    const createdAt = now.toISOString();
+    await captureAndStageMemoryLifecycleCandidates({
+      cfg,
+      workspaceDir,
+      agentId,
+      sessionKey: displaySessionKey,
+      source: SESSION_BOUNDARY_SOURCE,
+      reason: "session-boundary",
+      nowMs: now.getTime(),
+      metadata: {
+        candidateId,
+        createdAt,
+        relativePath,
+        title: `Session: ${dateStr} ${timeStr} UTC`,
+        sessionId,
+        commandSource: source,
+        captureText: sessionContent?.trim() || "No conversation summary captured.",
+      },
+      fallbackCandidates: [
+        buildSessionBoundaryCaptureCandidate({
+          id: candidateId,
+          sessionId,
+          sessionKey: displaySessionKey,
+          agentId,
+          workspaceDir,
+          createdAt,
+          sessionContent: sessionContent?.trim(),
+          commandSource: source,
+          relativePath,
+          title: `Session: ${dateStr} ${timeStr} UTC`,
+        }),
+      ],
+      stageMetadata: {
+        commandSource: source,
+      },
+    });
+    log.debug("Session scoped memory persisted successfully");
 
     // Log completion (but don't send user-visible confirmation - it's internal housekeeping)
     const relPath = memoryFilePath.replace(os.homedir(), "~");

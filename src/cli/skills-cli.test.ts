@@ -22,8 +22,6 @@ vi.mock("@mariozechner/pi-coding-agent", () => {
   }
 
   class ModelRegistry {
-    constructor(_authStorage?: unknown, _modelsJsonPath?: string) {}
-
     getAll() {
       return [];
     }

@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import * as configModule from "../../config/config.js";
 import * as imageGenerationRuntime from "../../image-generation/runtime.js";
 import * as imageOps from "../../media/image-ops.js";
 import * as mediaStore from "../../media/store.js";
@@ -178,6 +179,14 @@ describe("createImageGenerateTool", () => {
   it("returns null when no image-generation model can be inferred", () => {
     stubImageGenerationProviders();
     expect(createImageGenerateTool({ config: {} })).toBeNull();
+  });
+
+  it("does not ambient-load config when config is omitted", () => {
+    stubImageGenerationProviders();
+    const loadConfigSpy = vi.spyOn(configModule, "loadConfig");
+
+    expect(createImageGenerateTool()).toBeNull();
+    expect(loadConfigSpy).not.toHaveBeenCalled();
   });
 
   it("matches image-generation providers across canonical provider aliases", () => {

@@ -20,8 +20,16 @@ import {
   registerMemoryEmbeddingProvider,
 } from "./memory-embedding-providers.js";
 import {
+  registerMemoryCapability,
+  registerMemoryCaptureProvider,
+  registerMemoryCorpusSupplement,
   registerMemoryFlushPlanResolver,
+  registerMemoryGovernancePolicy,
+  registerMemoryMaintenanceJob,
+  registerMemoryPersistObserver,
+  registerMemoryPromptSupplement,
   registerMemoryPromptSection,
+  registerMemoryPromotionPolicy,
   registerMemoryRuntime,
 } from "./memory-state.js";
 import { normalizeRegisteredProvider } from "./provider-validation.js";
@@ -1042,6 +1050,18 @@ export function createPluginRegistry(registryParams: PluginRegistryParams) {
                 }
                 registerMemoryPromptSection(builder);
               },
+              registerMemoryCapability: (capability) => {
+                if (record.kind !== "memory") {
+                  pushDiagnostic({
+                    level: "error",
+                    pluginId: record.id,
+                    source: record.source,
+                    message: "only memory plugins can register a memory capability",
+                  });
+                  return;
+                }
+                registerMemoryCapability(record.id, capability);
+              },
               registerMemoryFlushPlan: (resolver) => {
                 if (record.kind !== "memory") {
                   pushDiagnostic({
@@ -1065,6 +1085,90 @@ export function createPluginRegistry(registryParams: PluginRegistryParams) {
                   return;
                 }
                 registerMemoryRuntime(runtime);
+              },
+              registerMemoryCorpusSupplement: (supplement) => {
+                if (record.kind !== "memory") {
+                  pushDiagnostic({
+                    level: "error",
+                    pluginId: record.id,
+                    source: record.source,
+                    message: "only memory plugins can register memory corpus supplements",
+                  });
+                  return;
+                }
+                registerMemoryCorpusSupplement(record.id, supplement);
+              },
+              registerMemoryPromptSupplement: (builder) => {
+                if (record.kind !== "memory") {
+                  pushDiagnostic({
+                    level: "error",
+                    pluginId: record.id,
+                    source: record.source,
+                    message: "only memory plugins can register memory prompt supplements",
+                  });
+                  return;
+                }
+                registerMemoryPromptSupplement(record.id, builder);
+              },
+              registerMemoryCaptureProvider: (provider) => {
+                if (record.kind !== "memory") {
+                  pushDiagnostic({
+                    level: "error",
+                    pluginId: record.id,
+                    source: record.source,
+                    message: "only memory plugins can register memory capture providers",
+                  });
+                  return;
+                }
+                registerMemoryCaptureProvider(record.id, provider);
+              },
+              registerMemoryPersistObserver: (observer) => {
+                if (record.kind !== "memory") {
+                  pushDiagnostic({
+                    level: "error",
+                    pluginId: record.id,
+                    source: record.source,
+                    message: "only memory plugins can register memory persist observers",
+                  });
+                  return;
+                }
+                registerMemoryPersistObserver(record.id, observer);
+              },
+              registerMemoryMaintenanceJob: (job) => {
+                if (record.kind !== "memory") {
+                  pushDiagnostic({
+                    level: "error",
+                    pluginId: record.id,
+                    source: record.source,
+                    message: "only memory plugins can register memory maintenance jobs",
+                  });
+                  return;
+                }
+                registerMemoryMaintenanceJob(record.id, job);
+              },
+              registerMemoryPromotionPolicy: (policy) => {
+                if (record.kind !== "memory") {
+                  pushDiagnostic({
+                    level: "error",
+                    pluginId: record.id,
+                    source: record.source,
+                    message: "only memory plugins can register memory promotion policies",
+                  });
+                  return;
+                }
+                registerMemoryPromotionPolicy(record.id, policy);
+              },
+              registerMemoryGovernancePolicy: (policy) => {
+                if (record.kind !== "memory") {
+                  pushDiagnostic({
+                    level: "error",
+                    pluginId: record.id,
+                    source: record.source,
+                    message: "only memory plugins can register memory governance policies",
+                  });
+                  return;
+                }
+                registerMemoryGovernancePolicy(record.id, policy);
               },
               registerMemoryEmbeddingProvider: (adapter) => {
                 if (record.kind !== "memory") {

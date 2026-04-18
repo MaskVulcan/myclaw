@@ -142,6 +142,7 @@ export type ToolHandlerParams = Pick<
   | "onAgentEvent"
   | "onToolResult"
   | "sessionKey"
+  | "activeProjectId"
   | "sessionId"
   | "agentId"
 >;

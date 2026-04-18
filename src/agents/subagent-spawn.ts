@@ -80,6 +80,7 @@ export type SpawnSubagentContext = {
   agentGroupId?: string | null;
   agentGroupChannel?: string | null;
   agentGroupSpace?: string | null;
+  activeProjectId?: string;
   requesterAgentIdOverride?: string;
   /** Explicit workspace directory for subagent to inherit (optional). */
   workspaceDir?: string;
@@ -614,6 +615,7 @@ export async function spawnSubagentDirect(
     agentGroupId: ctx.agentGroupId,
     agentGroupChannel: ctx.agentGroupChannel,
     agentGroupSpace: ctx.agentGroupSpace,
+    activeProjectId: ctx.activeProjectId,
     workspaceDir: ctx.workspaceDir,
   });
   const spawnedMetadata = normalizeSpawnedRunMetadata({
@@ -751,6 +753,7 @@ export async function spawnSubagentDirect(
       cleanup,
       label: label || undefined,
       model: resolvedModel,
+      activeProjectId: spawnedMetadata.activeProjectId,
       workspaceDir: spawnedMetadata.workspaceDir,
       runTimeoutSeconds,
       expectsCompletionMessage,

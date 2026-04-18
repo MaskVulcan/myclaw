@@ -203,4 +203,15 @@ describe("runPreparedReply Weixin recall injection", () => {
     expect(metadataIndex).toBeGreaterThan(-1);
     expect(recallIndex).toBeLessThan(metadataIndex);
   });
+
+  it("preserves explicit ProjectId in the queued runtime context", async () => {
+    const params = baseParams();
+    params.ctx.ProjectId = "apollo";
+    params.sessionCtx.ProjectId = "apollo";
+
+    await runPreparedReply(params);
+
+    const call = vi.mocked(runReplyAgent).mock.calls.at(-1)?.[0];
+    expect(call?.followupRun.run.activeProjectId).toBe("apollo");
+  });
 });

@@ -1,8 +1,12 @@
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import type { OpenClawConfig } from "../../../config/config.js";
+import {
+  clearMemoryPluginState,
+  registerMemoryCaptureProvider,
+} from "../../../plugins/memory-state.js";
 import { writeWorkspaceFile } from "../../../test-helpers/workspace.js";
 import { createHookEvent } from "../../hooks.js";
 import {
@@ -39,6 +43,10 @@ afterAll(async () => {
   await fs.rm(suiteWorkspaceRoot, { recursive: true, force: true });
   suiteWorkspaceRoot = "";
   workspaceCaseCounter = 0;
+});
+
+afterEach(() => {
+  clearMemoryPluginState();
 });
 
 /**
@@ -90,10 +98,28 @@ async function runNewWithPreviousSessionEntry(params: {
   await handler(event);
 
   const memoryDir = path.join(params.tempDir, "memory");
-  const files = await fs.readdir(memoryDir);
-  const memoryContent =
-    files.length > 0 ? await fs.readFile(path.join(memoryDir, files[0]), "utf-8") : "";
+  const files = await listMarkdownFilesRecursive(memoryDir);
+  const memoryContent = files.length > 0 ? await fs.readFile(files[0], "utf-8") : "";
   return { files, memoryContent };
+}
+
+async function listMarkdownFilesRecursive(rootDir: string): Promise<string[]> {
+  const out: string[] = [];
+  const walk = async (dir: string) => {
+    const entries = await fs.readdir(dir, { withFileTypes: true });
+    for (const entry of entries) {
+      const fullPath = path.join(dir, entry.name);
+      if (entry.isDirectory()) {
+        await walk(fullPath);
+        continue;
+      }
+      if (entry.isFile() && entry.name.toLowerCase().endsWith(".md")) {
+        out.push(fullPath);
+      }
+    }
+  };
+  await walk(rootDir);
+  return out.toSorted();
 }
 
 async function runNewWithPreviousSession(params: {
@@ -198,6 +224,47 @@ describe("session-memory hook", () => {
     // Memory directory should not be created for non-command events
     const memoryDir = path.join(tempDir, "memory");
     await expect(fs.access(memoryDir)).rejects.toThrow();
+  });
+
+  it("uses registered memory capture providers before local fallback staging", async () => {
+    registerMemoryCaptureProvider("test-provider", {
+      async capture() {
+        return [
+          {
+            id: "provider-session-candidate",
+            source: "test-provider",
+            agentId: "main",
+            workspaceDir: "/tmp/workspace",
+            sessionKey: "agent:main:main",
+            scope: {
+              visibility: "shared",
+              sessionKey: "agent:main:main",
+            },
+            memoryType: "daily_note",
+            durability: "durable",
+            sensitivity: "normal",
+            confidence: 0.95,
+            text: "provider supplied session summary",
+            createdAt: "2026-04-16T12:00:00.000Z",
+            metadata: {
+              relativePath: "memory/provider-session.md",
+              title: "Provider Session Capture",
+            },
+          },
+        ];
+      },
+    });
+
+    const { files, memoryContent } = await runNewWithPreviousSession({
+      sessionContent: createMockSessionContent([
+        { role: "user", content: "remember my original session transcript" },
+        { role: "assistant", content: "original transcript response" },
+      ]),
+    });
+
+    expect(files.map((file) => path.basename(file))).toEqual(["provider-session.md"]);
+    expect(memoryContent).toContain("provider supplied session summary");
+    expect(memoryContent).not.toContain("original transcript response");
   });
 
   it("skips commands other than new", async () => {

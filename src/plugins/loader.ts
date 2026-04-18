@@ -29,10 +29,8 @@ import {
 } from "./memory-embedding-providers.js";
 import {
   clearMemoryPluginState,
-  getMemoryFlushPlanResolver,
-  getMemoryPromptSectionBuilder,
-  getMemoryRuntime,
   restoreMemoryPluginState,
+  snapshotMemoryPluginState,
 } from "./memory-state.js";
 import { isPathInside, safeStatSync } from "./path-safety.js";
 import { createPluginRegistry, type PluginRecord, type PluginRegistry } from "./registry.js";
@@ -111,9 +109,7 @@ export class PluginLoadFailureError extends Error {
 type CachedPluginState = {
   registry: PluginRegistry;
   memoryEmbeddingProviders: ReturnType<typeof listRegisteredMemoryEmbeddingProviders>;
-  memoryFlushPlanResolver: ReturnType<typeof getMemoryFlushPlanResolver>;
-  memoryPromptBuilder: ReturnType<typeof getMemoryPromptSectionBuilder>;
-  memoryRuntime: ReturnType<typeof getMemoryRuntime>;
+  memoryState: ReturnType<typeof snapshotMemoryPluginState>;
 };
 
 const MAX_PLUGIN_REGISTRY_CACHE_ENTRIES = 128;
@@ -799,11 +795,7 @@ export function loadOpenClawPlugins(options: PluginLoadOptions = {}): PluginRegi
     const cached = getCachedPluginRegistry(cacheKey);
     if (cached) {
       restoreRegisteredMemoryEmbeddingProviders(cached.memoryEmbeddingProviders);
-      restoreMemoryPluginState({
-        promptBuilder: cached.memoryPromptBuilder,
-        flushPlanResolver: cached.memoryFlushPlanResolver,
-        runtime: cached.memoryRuntime,
-      });
+      restoreMemoryPluginState(cached.memoryState);
       if (shouldActivate) {
         activatePluginRegistry(cached.registry, cacheKey);
       }
@@ -1322,9 +1314,7 @@ export function loadOpenClawPlugins(options: PluginLoadOptions = {}): PluginRegi
       registrationMode,
     });
     const previousMemoryEmbeddingProviders = listRegisteredMemoryEmbeddingProviders();
-    const previousMemoryFlushPlanResolver = getMemoryFlushPlanResolver();
-    const previousMemoryPromptBuilder = getMemoryPromptSectionBuilder();
-    const previousMemoryRuntime = getMemoryRuntime();
+    const previousMemoryState = snapshotMemoryPluginState();
 
     try {
       const result = register(api);
@@ -1339,21 +1329,13 @@ export function loadOpenClawPlugins(options: PluginLoadOptions = {}): PluginRegi
       // Snapshot loads should not replace process-global runtime prompt state.
       if (!shouldActivate) {
         restoreRegisteredMemoryEmbeddingProviders(previousMemoryEmbeddingProviders);
-        restoreMemoryPluginState({
-          promptBuilder: previousMemoryPromptBuilder,
-          flushPlanResolver: previousMemoryFlushPlanResolver,
-          runtime: previousMemoryRuntime,
-        });
+        restoreMemoryPluginState(previousMemoryState);
       }
       registry.plugins.push(record);
       seenIds.set(pluginId, candidate.origin);
     } catch (err) {
       restoreRegisteredMemoryEmbeddingProviders(previousMemoryEmbeddingProviders);
-      restoreMemoryPluginState({
-        promptBuilder: previousMemoryPromptBuilder,
-        flushPlanResolver: previousMemoryFlushPlanResolver,
-        runtime: previousMemoryRuntime,
-      });
+      restoreMemoryPluginState(previousMemoryState);
       recordPluginError({
         logger,
         registry,
@@ -1390,9 +1372,7 @@ export function loadOpenClawPlugins(options: PluginLoadOptions = {}): PluginRegi
     setCachedPluginRegistry(cacheKey, {
       registry,
       memoryEmbeddingProviders: listRegisteredMemoryEmbeddingProviders(),
-      memoryFlushPlanResolver: getMemoryFlushPlanResolver(),
-      memoryPromptBuilder: getMemoryPromptSectionBuilder(),
-      memoryRuntime: getMemoryRuntime(),
+      memoryState: snapshotMemoryPluginState(),
     });
   }
   if (shouldActivate) {

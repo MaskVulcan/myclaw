@@ -104,6 +104,14 @@ export function getSubagentRunByChildSessionKey(childSessionKey: string): Subage
   return latestActive ?? latestEnded;
 }
 
+export function getSubagentRunByRunId(runId: string): SubagentRunRecord | null {
+  const key = runId.trim();
+  if (!key) {
+    return null;
+  }
+  return getSubagentRunsSnapshotForRead(subagentRuns).get(key) ?? null;
+}
+
 export function getLatestSubagentRunByChildSessionKey(
   childSessionKey: string,
 ): SubagentRunRecord | null {

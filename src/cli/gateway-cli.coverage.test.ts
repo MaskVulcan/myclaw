@@ -60,7 +60,7 @@ const runtimeCapture = vi.hoisted(() => {
     },
   };
 });
-const { runtimeLogs, runtimeErrors, defaultRuntime, resetRuntimeCapture } = runtimeCapture;
+const { runtimeLogs, runtimeErrors, resetRuntimeCapture } = runtimeCapture;
 
 vi.mock(
   new URL("../../gateway/call.ts", new URL("./gateway-cli/call.ts", import.meta.url)).href,

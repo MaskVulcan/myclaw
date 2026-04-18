@@ -35,6 +35,7 @@ const NO_GATEWAY_TIMEOUT_MS = 2_147_000_000;
 
 export type AgentCliOpts = {
   message: string;
+  activeProjectId?: string;
   agent?: string;
   to?: string;
   sessionId?: string;
@@ -132,6 +133,7 @@ export async function agentViaGatewayCommand(opts: AgentCliOpts, runtime: Runtim
         method: "agent",
         params: {
           message: body,
+          activeProjectId: opts.activeProjectId,
           agentId,
           to: opts.to,
           replyTo: opts.replyTo,

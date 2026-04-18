@@ -96,6 +96,7 @@ function extractTextFromToolResult(result: any): string | null {
 export async function handleInlineActions(params: {
   ctx: MsgContext;
   sessionCtx: TemplateContext;
+  activeProjectId?: string;
   cfg: OpenClawConfig;
   agentId: string;
   agentDir?: string;
@@ -138,6 +139,7 @@ export async function handleInlineActions(params: {
   const {
     ctx,
     sessionCtx,
+    activeProjectId,
     cfg,
     agentId,
     agentDir,
@@ -229,6 +231,7 @@ export async function handleInlineActions(params: {
         agentDir,
         workspaceDir,
         config: cfg,
+        activeProjectId,
         allowGatewaySubagentBinding: true,
       });
       const authorizedTools = applyOwnerOnlyToolPolicy(tools, command.senderIsOwner);
@@ -367,6 +370,7 @@ export async function handleInlineActions(params: {
       ctx: sessionCtx,
       // Keep original finalized context in sync when command handlers need outer-dispatch side effects.
       rootCtx: ctx,
+      activeProjectId,
       cfg,
       command: commandInput,
       agentId,

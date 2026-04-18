@@ -15,20 +15,22 @@ vi.mock("../plugins/tools.js", () => ({
   getPluginToolMeta: vi.fn(() => undefined),
 }));
 
+const pluginDisabledConfig = {
+  plugins: { enabled: false },
+} as never;
+
 let createOpenClawTools: typeof import("./openclaw-tools.js").createOpenClawTools;
-let createOpenClawCodingTools: typeof import("./pi-tools.js").createOpenClawCodingTools;
 
 describe("createOpenClawTools plugin context", () => {
   beforeEach(async () => {
     resolvePluginToolsMock.mockClear();
     vi.resetModules();
     ({ createOpenClawTools } = await import("./openclaw-tools.js"));
-    ({ createOpenClawCodingTools } = await import("./pi-tools.js"));
   });
 
   it("forwards trusted requester sender identity to plugin tool context", () => {
     createOpenClawTools({
-      config: {} as never,
+      config: pluginDisabledConfig,
       requesterSenderId: "trusted-sender",
       senderIsOwner: true,
     });
@@ -45,7 +47,7 @@ describe("createOpenClawTools plugin context", () => {
 
   it("forwards ephemeral sessionId to plugin tool context", () => {
     createOpenClawTools({
-      config: {} as never,
+      config: pluginDisabledConfig,
       agentSessionKey: "agent:main:telegram:direct:12345",
       sessionId: "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
     });
@@ -60,10 +62,26 @@ describe("createOpenClawTools plugin context", () => {
     );
   });
 
+  it("forwards activeProjectId to plugin tool context", () => {
+    createOpenClawTools({
+      config: pluginDisabledConfig,
+      activeProjectId: "apollo",
+    });
+
+    expect(resolvePluginToolsMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        context: expect.objectContaining({
+          activeProjectId: "apollo",
+        }),
+      }),
+    );
+  });
+
   it("infers the default agent workspace for plugin tools when workspaceDir is omitted", () => {
     const workspaceDir = path.join(process.cwd(), "tmp-main-workspace");
     createOpenClawTools({
       config: {
+        plugins: { enabled: false },
         agents: {
           defaults: { workspace: workspaceDir },
           list: [{ id: "main", default: true }],
@@ -86,6 +104,7 @@ describe("createOpenClawTools plugin context", () => {
     const supportWorkspace = path.join(process.cwd(), "tmp-support-workspace");
     createOpenClawTools({
       config: {
+        plugins: { enabled: false },
         agents: {
           defaults: { workspace: path.join(process.cwd(), "tmp-default-workspace") },
           list: [
@@ -109,7 +128,7 @@ describe("createOpenClawTools plugin context", () => {
 
   it("forwards browser session wiring to plugin tool context", () => {
     createOpenClawTools({
-      config: {} as never,
+      config: pluginDisabledConfig,
       sandboxBrowserBridgeUrl: "http://127.0.0.1:9999",
       allowHostBrowserControl: true,
     });
@@ -128,7 +147,7 @@ describe("createOpenClawTools plugin context", () => {
 
   it("forwards gateway subagent binding for plugin tools", () => {
     createOpenClawTools({
-      config: {} as never,
+      config: pluginDisabledConfig,
       allowGatewaySubagentBinding: true,
     });
 
@@ -139,22 +158,41 @@ describe("createOpenClawTools plugin context", () => {
     );
   });
 
-  it("forwards gateway subagent binding through coding tools", () => {
+  it("forwards gateway subagent binding through coding tools", async () => {
+    const { createOpenClawCodingTools } = await import("./pi-tools.js");
+
     createOpenClawCodingTools({
-      config: {} as never,
+      config: pluginDisabledConfig,
       allowGatewaySubagentBinding: true,
     });
 
     expect(resolvePluginToolsMock).toHaveBeenCalledWith(
       expect.objectContaining({
         allowGatewaySubagentBinding: true,
+      }),
+    );
+  });
+
+  it("forwards activeProjectId through coding tools", async () => {
+    const { createOpenClawCodingTools } = await import("./pi-tools.js");
+
+    createOpenClawCodingTools({
+      config: pluginDisabledConfig,
+      activeProjectId: "apollo",
+    });
+
+    expect(resolvePluginToolsMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        context: expect.objectContaining({
+          activeProjectId: "apollo",
+        }),
       }),
     );
   });
 
   it("forwards ambient deliveryContext to plugin tool context", () => {
     createOpenClawTools({
-      config: {} as never,
+      config: pluginDisabledConfig,
       agentChannel: "slack",
       agentTo: "channel:C123",
       agentAccountId: "work",
@@ -195,11 +233,11 @@ describe("createOpenClawTools plugin context", () => {
     resolvePluginToolsMock.mockImplementation(() => [sharedTool] as never);
 
     const first = createOpenClawTools({
-      config: {} as never,
+      config: pluginDisabledConfig,
       agentThreadId: "111.222",
     }).find((tool) => tool.name === "plugin-thread-default");
     const second = createOpenClawTools({
-      config: {} as never,
+      config: pluginDisabledConfig,
       agentThreadId: "333.444",
     }).find((tool) => tool.name === "plugin-thread-default");
 
@@ -235,7 +273,7 @@ describe("createOpenClawTools plugin context", () => {
     resolvePluginToolsMock.mockReturnValue([tool] as never);
 
     const wrapped = createOpenClawTools({
-      config: {} as never,
+      config: pluginDisabledConfig,
       agentThreadId: "77",
     }).find((candidate) => candidate.name === tool.name);
 
@@ -264,7 +302,7 @@ describe("createOpenClawTools plugin context", () => {
     resolvePluginToolsMock.mockReturnValue([tool] as never);
 
     const wrapped = createOpenClawTools({
-      config: {} as never,
+      config: pluginDisabledConfig,
       agentThreadId: "77",
     }).find((candidate) => candidate.name === tool.name);
 
@@ -293,7 +331,7 @@ describe("createOpenClawTools plugin context", () => {
     resolvePluginToolsMock.mockReturnValue([tool] as never);
 
     const wrapped = createOpenClawTools({
-      config: {} as never,
+      config: pluginDisabledConfig,
       agentThreadId: "111.222",
     }).find((candidate) => candidate.name === tool.name);
 

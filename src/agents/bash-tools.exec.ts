@@ -387,11 +387,15 @@ export function createExecTool(
       }
 
       const inheritedBaseEnv = coerceEnv(process.env);
+      const trustedBaseEnv = {
+        ...inheritedBaseEnv,
+        ...coerceEnv(defaults?.baseEnv),
+      };
       const hostEnvResult =
         host === "sandbox"
           ? null
           : sanitizeHostExecEnvWithDiagnostics({
-              baseEnv: inheritedBaseEnv,
+              baseEnv: trustedBaseEnv,
               overrides: params.env,
               blockPathOverrides: true,
             });
@@ -434,11 +438,14 @@ export function createExecTool(
         sandbox && host === "sandbox"
           ? buildSandboxEnv({
               defaultPath: DEFAULT_PATH,
-              paramsEnv: params.env,
+              paramsEnv: {
+                ...coerceEnv(defaults?.baseEnv),
+                ...coerceEnv(params.env),
+              },
               sandboxEnv: sandbox.env,
               containerWorkdir: containerWorkdir ?? sandbox.containerWorkdir,
             })
-          : (hostEnvResult?.env ?? inheritedBaseEnv);
+          : (hostEnvResult?.env ?? trustedBaseEnv);
 
       if (!sandbox && host === "gateway" && !params.env?.PATH) {
         const shellPath = getShellPathFromLoginShell({

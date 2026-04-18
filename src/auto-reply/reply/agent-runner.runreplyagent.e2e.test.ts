@@ -46,7 +46,11 @@ const state = vi.hoisted(() => ({
 let modelFallbackModule: typeof import("../../agents/model-fallback.js");
 let onAgentEvent: typeof import("../../infra/agent-events.js").onAgentEvent;
 let memoryFlushPlanResolverPromise:
-  | Promise<NonNullable<ReturnType<typeof import("../../plugins/memory-state.js").getMemoryFlushPlanResolver>>>
+  | Promise<
+      NonNullable<
+        ReturnType<typeof import("../../plugins/memory-state.js").getMemoryFlushPlanResolver>
+      >
+    >
   | undefined;
 
 let runReplyAgentPromise:
@@ -62,33 +66,42 @@ async function getRunReplyAgent() {
 
 async function getBundledMemoryFlushPlanResolver() {
   if (!memoryFlushPlanResolverPromise) {
-    memoryFlushPlanResolverPromise = import("../../generated/bundled-plugin-entries.generated.js").then(
-      async ({ loadGeneratedBundledPluginEntries }) => {
-        const entries = await loadGeneratedBundledPluginEntries();
-        const memoryCoreEntry = entries.find((entry) => entry.id === "memory-core");
-        if (!memoryCoreEntry) {
-          throw new Error("Missing bundled memory-core plugin entry");
-        }
-        let flushPlanResolver:
-          | NonNullable<
-              ReturnType<typeof import("../../plugins/memory-state.js").getMemoryFlushPlanResolver>
-            >
-          | null = null;
-        memoryCoreEntry.register({
-          registerMemoryPromptSection: () => undefined,
-          registerMemoryFlushPlan: (resolver) => {
-            flushPlanResolver = resolver;
-          },
-          registerMemoryRuntime: () => undefined,
-          registerTool: () => undefined,
-          registerCli: () => undefined,
-        } as never);
-        if (!flushPlanResolver) {
-          throw new Error("Bundled memory-core plugin did not register a flush plan resolver");
-        }
-        return flushPlanResolver;
-      },
-    );
+    memoryFlushPlanResolverPromise =
+      import("../../generated/bundled-plugin-entries.generated.js").then(
+        async ({ loadGeneratedBundledPluginEntries }) => {
+          const entries = await loadGeneratedBundledPluginEntries();
+          const memoryCoreEntry = entries.find((entry) => entry.id === "memory-core");
+          if (!memoryCoreEntry) {
+            throw new Error("Missing bundled memory-core plugin entry");
+          }
+          let flushPlanResolver: NonNullable<
+            ReturnType<typeof import("../../plugins/memory-state.js").getMemoryFlushPlanResolver>
+          > | null = null;
+          memoryCoreEntry.register({
+            registerMemoryCapability: (capability) => {
+              if (capability?.flushPlanResolver) {
+                flushPlanResolver = capability.flushPlanResolver;
+              }
+            },
+            registerMemoryPromptSection: () => undefined,
+            registerMemoryFlushPlan: (resolver) => {
+              flushPlanResolver = resolver;
+            },
+            registerMemoryRuntime: () => undefined,
+            registerMemoryEmbeddingProvider: () => undefined,
+            registerMemoryCaptureProvider: () => undefined,
+            registerMemoryCorpusSupplement: () => undefined,
+            registerMemoryMaintenanceJob: () => undefined,
+            registerMemoryPromotionPolicy: () => undefined,
+            registerTool: () => undefined,
+            registerCli: () => undefined,
+          } as never);
+          if (!flushPlanResolver) {
+            throw new Error("Bundled memory-core plugin did not register a flush plan resolver");
+          }
+          return flushPlanResolver;
+        },
+      );
   }
   return await memoryFlushPlanResolverPromise;
 }
@@ -114,11 +127,17 @@ vi.mock("../../agents/model-fallback.js", () => ({
     Array.isArray((err as { attempts?: unknown[] }).attempts),
 }));
 
-vi.mock("../../agents/pi-embedded.js", () => ({
-  compactEmbeddedPiSession: (params: unknown) => state.compactEmbeddedPiSessionMock(params),
-  queueEmbeddedPiMessage: vi.fn().mockReturnValue(false),
-  runEmbeddedPiAgent: (params: unknown) => state.runEmbeddedPiAgentMock(params),
-}));
+vi.mock("../../agents/pi-embedded.js", async () => {
+  const actual = await vi.importActual<typeof import("../../agents/pi-embedded.js")>(
+    "../../agents/pi-embedded.js",
+  );
+  return {
+    ...actual,
+    compactEmbeddedPiSession: (params: unknown) => state.compactEmbeddedPiSessionMock(params),
+    queueEmbeddedPiMessage: vi.fn().mockReturnValue(false),
+    runEmbeddedPiAgent: (params: unknown) => state.runEmbeddedPiAgentMock(params),
+  };
+});
 
 vi.mock("../../agents/cli-runner.js", () => ({
   runCliAgent: (params: unknown) => state.runCliAgentMock(params),
@@ -2113,6 +2132,88 @@ describe("runReplyAgent memory flush", () => {
         await normalizeComparablePath(path.join(path.dirname(storePath), "session-rotated.jsonl")),
       );
     });
+  });
+
+  it("persists pre-compaction flush candidates into project-scoped memory when activeProjectId is bound", async () => {
+    const { registerMemoryCaptureProvider, restoreMemoryPluginState, snapshotMemoryPluginState } =
+      await import("../../plugins/memory-state.js");
+    const { builtInLifecycleCaptureProvider } =
+      await import("../../../extensions/memory-core/src/capture-provider.js");
+    const previousMemoryState = snapshotMemoryPluginState();
+    registerMemoryCaptureProvider("memory-core", builtInLifecycleCaptureProvider);
+    try {
+      await withTempStore(async (storePath) => {
+        const sessionKey = "main";
+        const sessionEntry = {
+          sessionId: "session",
+          updatedAt: Date.now(),
+          totalTokens: 80_000,
+          totalTokensFresh: true,
+          compactionCount: 1,
+        };
+        const workspaceDir = path.dirname(storePath);
+        const sessionFile = path.join(workspaceDir, "session.jsonl");
+
+        await seedSessionStore({ storePath, sessionKey, entry: sessionEntry });
+
+        state.runEmbeddedPiAgentMock.mockImplementation(async (params: EmbeddedRunParams) => {
+          if (params.prompt?.includes("Pre-compaction memory flush.")) {
+            return {
+              payloads: [{ text: "- Apollo project prefers strict rollback-safe memory updates." }],
+              meta: { agentMeta: { sessionId: "session" } },
+            };
+          }
+          return {
+            payloads: [{ text: "ok" }],
+            meta: { agentMeta: { usage: { input: 1, output: 1 } } },
+          };
+        });
+
+        const baseRun = createBaseRun({
+          storePath,
+          sessionEntry,
+          runOverrides: {
+            workspaceDir,
+            sessionFile,
+            activeProjectId: "apollo",
+          },
+        });
+
+        await runReplyAgentWithBase({
+          baseRun,
+          storePath,
+          sessionKey,
+          sessionEntry,
+          commandBody: "hello",
+        });
+
+        const projectScopePath = path.join(workspaceDir, "memory/scopes/projects/apollo.md");
+        const projectScopeContent = await fs.readFile(projectScopePath, "utf-8");
+        expect(projectScopeContent).toContain("# Project Scoped Memory");
+        expect(projectScopeContent).toContain(
+          "Apollo project prefers strict rollback-safe memory updates.",
+        );
+        expect(projectScopeContent).toContain("- **Visibility**: project");
+        expect(projectScopeContent).toContain("- **Project ID**: apollo");
+
+        const projectEventsPath = path.join(workspaceDir, "memory/projects/apollo/events.jsonl");
+        const projectEventsContent = await fs.readFile(projectEventsPath, "utf-8");
+        expect(projectEventsContent).toContain('"type":"project_event"');
+        expect(projectEventsContent).toContain('"projectId":"apollo"');
+        expect(projectEventsContent).toContain(
+          '"summary":"Apollo project prefers strict rollback-safe memory updates."',
+        );
+
+        const projectStatePath = path.join(workspaceDir, "memory/projects/apollo/state.json");
+        const projectStateContent = await fs.readFile(projectStatePath, "utf-8");
+        expect(projectStateContent).toContain('"projectId": "apollo"');
+        expect(projectStateContent).toContain(
+          '"summary": "Apollo project prefers strict rollback-safe memory updates."',
+        );
+      });
+    } finally {
+      restoreMemoryPluginState(previousMemoryState);
+    }
   });
 
   it("runs memory flush when transcript fallback uses a relative sessionFile path", async () => {

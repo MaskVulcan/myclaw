@@ -16,13 +16,14 @@ import { resolveCommandAuthorization } from "../command-auth.js";
 import type { MsgContext } from "../templating.js";
 import { SILENT_REPLY_TOKEN } from "../tokens.js";
 import type { GetReplyOptions, ReplyPayload } from "../types.js";
-import { resolveDefaultModel } from "./directive-handling.defaults.js";
 import { shouldUseBundledSkillFastpass } from "./bundled-skill-fastpass-gate.js";
+import { resolveDefaultModel } from "./directive-handling.defaults.js";
 import { resolveReplyDirectives } from "./get-reply-directives.js";
 import { handleInlineActions } from "./get-reply-inline-actions.js";
 import { runPreparedReply } from "./get-reply-run.js";
 import { finalizeInboundContext } from "./inbound-context.js";
 import { emitPreAgentMessageHooks } from "./message-preprocess-hooks.js";
+import { resolveExplicitActiveProjectId } from "./project-scope.js";
 import { initSessionState } from "./session.js";
 import { createTypingController } from "./typing.js";
 
@@ -296,11 +297,10 @@ export async function getReplyFromConfig(
   if (shouldUseBundledSkillFastpass(finalized)) {
     try {
       const bundledSkillFastpassRuntime = await loadBundledSkillFastpassRuntime();
-      const bundledSkillFastpass =
-        await bundledSkillFastpassRuntime.tryHandleBundledSkillFastpass({
-          ctx: finalized,
-          cfg,
-        });
+      const bundledSkillFastpass = await bundledSkillFastpassRuntime.tryHandleBundledSkillFastpass({
+        ctx: finalized,
+        cfg,
+      });
       if (bundledSkillFastpass.handled) {
         return bundledSkillFastpass.payload;
       }
@@ -359,6 +359,11 @@ export async function getReplyFromConfig(
     triggerBodyNormalized,
     bodyStripped,
   } = sessionState;
+  const activeProjectId = resolveExplicitActiveProjectId(
+    resolvedOpts?.activeProjectId,
+    finalized.ProjectId,
+    sessionCtx.ProjectId,
+  );
 
   if (resetTriggered && bodyStripped?.trim()) {
     const { applyResetModelOverride } = await loadSessionResetModelRuntime();
@@ -496,6 +501,7 @@ export async function getReplyFromConfig(
   const inlineActionResult = await handleInlineActions({
     ctx,
     sessionCtx,
+    activeProjectId,
     cfg,
     agentId,
     agentDir,
@@ -555,6 +561,7 @@ export async function getReplyFromConfig(
   return runPreparedReply({
     ctx,
     sessionCtx,
+    activeProjectId,
     cfg,
     agentId,
     agentDir,
