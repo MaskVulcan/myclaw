@@ -7,6 +7,7 @@ export type SpawnedRunMetadata = {
   groupId?: string | null;
   groupChannel?: string | null;
   groupSpace?: string | null;
+  activeProjectId?: string | null;
   workspaceDir?: string | null;
 };
 
@@ -14,6 +15,7 @@ export type SpawnedToolContext = {
   agentGroupId?: string | null;
   agentGroupChannel?: string | null;
   agentGroupSpace?: string | null;
+  activeProjectId?: string | null;
   workspaceDir?: string;
 };
 
@@ -22,6 +24,7 @@ export type NormalizedSpawnedRunMetadata = {
   groupId?: string;
   groupChannel?: string;
   groupSpace?: string;
+  activeProjectId?: string;
   workspaceDir?: string;
 };
 
@@ -41,17 +44,22 @@ export function normalizeSpawnedRunMetadata(
     groupId: normalizeOptionalText(value?.groupId),
     groupChannel: normalizeOptionalText(value?.groupChannel),
     groupSpace: normalizeOptionalText(value?.groupSpace),
+    activeProjectId: normalizeOptionalText(value?.activeProjectId),
     workspaceDir: normalizeOptionalText(value?.workspaceDir),
   };
 }
 
 export function mapToolContextToSpawnedRunMetadata(
   value?: SpawnedToolContext | null,
-): Pick<NormalizedSpawnedRunMetadata, "groupId" | "groupChannel" | "groupSpace" | "workspaceDir"> {
+): Pick<
+  NormalizedSpawnedRunMetadata,
+  "groupId" | "groupChannel" | "groupSpace" | "activeProjectId" | "workspaceDir"
+> {
   return {
     groupId: normalizeOptionalText(value?.agentGroupId),
     groupChannel: normalizeOptionalText(value?.agentGroupChannel),
     groupSpace: normalizeOptionalText(value?.agentGroupSpace),
+    activeProjectId: normalizeOptionalText(value?.activeProjectId),
     workspaceDir: normalizeOptionalText(value?.workspaceDir),
   };
 }

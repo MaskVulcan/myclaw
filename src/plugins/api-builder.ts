@@ -36,8 +36,16 @@ export type BuildPluginApiParams = {
       | "registerCommand"
       | "registerContextEngine"
       | "registerMemoryPromptSection"
+      | "registerMemoryCapability"
       | "registerMemoryFlushPlan"
       | "registerMemoryRuntime"
+      | "registerMemoryCorpusSupplement"
+      | "registerMemoryPromptSupplement"
+      | "registerMemoryCaptureProvider"
+      | "registerMemoryPersistObserver"
+      | "registerMemoryMaintenanceJob"
+      | "registerMemoryPromotionPolicy"
+      | "registerMemoryGovernancePolicy"
       | "registerMemoryEmbeddingProvider"
       | "on"
     >
@@ -65,8 +73,23 @@ const noopOnConversationBindingResolved: OpenClawPluginApi["onConversationBindin
 const noopRegisterCommand: OpenClawPluginApi["registerCommand"] = () => {};
 const noopRegisterContextEngine: OpenClawPluginApi["registerContextEngine"] = () => {};
 const noopRegisterMemoryPromptSection: OpenClawPluginApi["registerMemoryPromptSection"] = () => {};
+const noopRegisterMemoryCapability: OpenClawPluginApi["registerMemoryCapability"] = () => {};
 const noopRegisterMemoryFlushPlan: OpenClawPluginApi["registerMemoryFlushPlan"] = () => {};
 const noopRegisterMemoryRuntime: OpenClawPluginApi["registerMemoryRuntime"] = () => {};
+const noopRegisterMemoryCorpusSupplement: OpenClawPluginApi["registerMemoryCorpusSupplement"] =
+  () => {};
+const noopRegisterMemoryPromptSupplement: OpenClawPluginApi["registerMemoryPromptSupplement"] =
+  () => {};
+const noopRegisterMemoryCaptureProvider: OpenClawPluginApi["registerMemoryCaptureProvider"] =
+  () => {};
+const noopRegisterMemoryPersistObserver: OpenClawPluginApi["registerMemoryPersistObserver"] =
+  () => {};
+const noopRegisterMemoryMaintenanceJob: OpenClawPluginApi["registerMemoryMaintenanceJob"] =
+  () => {};
+const noopRegisterMemoryPromotionPolicy: OpenClawPluginApi["registerMemoryPromotionPolicy"] =
+  () => {};
+const noopRegisterMemoryGovernancePolicy: OpenClawPluginApi["registerMemoryGovernancePolicy"] =
+  () => {};
 const noopRegisterMemoryEmbeddingProvider: OpenClawPluginApi["registerMemoryEmbeddingProvider"] =
   () => {};
 const noopOn: OpenClawPluginApi["on"] = () => {};
@@ -108,8 +131,23 @@ export function buildPluginApi(params: BuildPluginApiParams): OpenClawPluginApi 
     registerContextEngine: handlers.registerContextEngine ?? noopRegisterContextEngine,
     registerMemoryPromptSection:
       handlers.registerMemoryPromptSection ?? noopRegisterMemoryPromptSection,
+    registerMemoryCapability: handlers.registerMemoryCapability ?? noopRegisterMemoryCapability,
     registerMemoryFlushPlan: handlers.registerMemoryFlushPlan ?? noopRegisterMemoryFlushPlan,
     registerMemoryRuntime: handlers.registerMemoryRuntime ?? noopRegisterMemoryRuntime,
+    registerMemoryCorpusSupplement:
+      handlers.registerMemoryCorpusSupplement ?? noopRegisterMemoryCorpusSupplement,
+    registerMemoryPromptSupplement:
+      handlers.registerMemoryPromptSupplement ?? noopRegisterMemoryPromptSupplement,
+    registerMemoryCaptureProvider:
+      handlers.registerMemoryCaptureProvider ?? noopRegisterMemoryCaptureProvider,
+    registerMemoryPersistObserver:
+      handlers.registerMemoryPersistObserver ?? noopRegisterMemoryPersistObserver,
+    registerMemoryMaintenanceJob:
+      handlers.registerMemoryMaintenanceJob ?? noopRegisterMemoryMaintenanceJob,
+    registerMemoryPromotionPolicy:
+      handlers.registerMemoryPromotionPolicy ?? noopRegisterMemoryPromotionPolicy,
+    registerMemoryGovernancePolicy:
+      handlers.registerMemoryGovernancePolicy ?? noopRegisterMemoryGovernancePolicy,
     registerMemoryEmbeddingProvider:
       handlers.registerMemoryEmbeddingProvider ?? noopRegisterMemoryEmbeddingProvider,
     resolvePath: params.resolvePath,

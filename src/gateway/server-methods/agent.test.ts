@@ -369,6 +369,29 @@ describe("gateway agent handler", () => {
     );
   });
 
+  it("forwards explicit activeProjectId into ingress agent runs", async () => {
+    primeMainAgentRun();
+
+    await invokeAgent(
+      {
+        message: "project scoped",
+        agentId: "main",
+        sessionKey: "agent:main:main",
+        activeProjectId: "apollo",
+        idempotencyKey: "test-idem-project-scope",
+      } as AgentParams,
+      {
+        reqId: "test-idem-project-scope",
+      },
+    );
+
+    await waitForAssertion(() => expect(mocks.agentCommand).toHaveBeenCalled());
+    const callArgs = mocks.agentCommand.mock.calls.at(-1)?.[0] as
+      | { activeProjectId?: string }
+      | undefined;
+    expect(callArgs?.activeProjectId).toBe("apollo");
+  });
+
   it("rejects provider and model overrides for write-scoped callers", async () => {
     primeMainAgentRun();
     mocks.agentCommand.mockClear();

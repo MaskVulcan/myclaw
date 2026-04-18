@@ -3,6 +3,45 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const execFileUtf8Mock = vi.hoisted(() => vi.fn());
 const resolveCalendarScriptPathMock = vi.hoisted(() => vi.fn(() => "/tmp/sc"));
 const resolveDocpipeScriptPathMock = vi.hoisted(() => vi.fn(() => "/tmp/docpipe"));
+const captureCronRunToMemoryMock = vi.hoisted(() =>
+  vi.fn(async () => ({
+    captured: true,
+    candidateCount: 1,
+    targetPaths: ["memory/2026-04-18.md"],
+    errorCandidateCount: 0,
+  })),
+);
+const captureDocpipeDocumentIngestToMemoryMock = vi.hoisted(() =>
+  vi.fn(async () => ({ captured: false, targetPaths: [] })),
+);
+const captureLearningObservationToMemoryMock = vi.hoisted(() =>
+  vi.fn(async () => ({
+    captured: true,
+    category: "learning",
+    candidateCount: 2,
+    targetPaths: [".learnings/LEARNINGS.md", "memory/inbox/2026-04-18/example.md"],
+    promotableCandidateCount: 1,
+  })),
+);
+const captureSuccessfulToolResultToMemoryMock = vi.hoisted(() =>
+  vi.fn(async () => ({
+    captured: true,
+    candidateCount: 2,
+    targetPaths: ["memory/scopes/projects/apollo.md", "memory/projects/apollo/events.jsonl"],
+    narrativeCandidateCount: 1,
+    projectEventCandidateCount: 1,
+  })),
+);
+const captureTurnInteractionToMemoryMock = vi.hoisted(() =>
+  vi.fn(async () => ({
+    captured: true,
+    candidateCount: 2,
+    targetPaths: ["memory/scopes/users/discord/u123.md", "memory/inbox/2026-04-18/example.md"],
+    narrativeCandidateCount: 1,
+    learningCandidateCount: 0,
+    promotableCandidateCount: 1,
+  })),
+);
 
 vi.mock("../daemon/exec-file.js", () => ({
   execFileUtf8: execFileUtf8Mock,
@@ -14,6 +53,26 @@ vi.mock("../cli/calendar-cli.js", () => ({
 
 vi.mock("../cli/docpipe-cli.js", () => ({
   resolveDocpipeScriptPath: resolveDocpipeScriptPathMock,
+}));
+
+vi.mock("../memory-lifecycle/document-ingest-capture.js", () => ({
+  captureDocpipeDocumentIngestToMemory: captureDocpipeDocumentIngestToMemoryMock,
+}));
+
+vi.mock("../memory-lifecycle/learning-capture.js", () => ({
+  captureLearningObservationToMemory: captureLearningObservationToMemoryMock,
+}));
+
+vi.mock("../memory-lifecycle/tool-capture.js", () => ({
+  captureSuccessfulToolResultToMemory: captureSuccessfulToolResultToMemoryMock,
+}));
+
+vi.mock("../memory-lifecycle/turn-capture.js", () => ({
+  captureTurnInteractionToMemory: captureTurnInteractionToMemoryMock,
+}));
+
+vi.mock("../memory-lifecycle/cron-capture.js", () => ({
+  captureCronRunToMemory: captureCronRunToMemoryMock,
 }));
 
 describe("skill-backed capabilities", () => {
@@ -308,6 +367,211 @@ describe("skill-backed capabilities", () => {
     expect(result.output).toMatchObject({
       available: ["python", "unstructured"],
       backends: expect.objectContaining({ mineru: false }),
+    });
+  });
+
+  it("captures document-processing.ingest into memory after a successful run", async () => {
+    execFileUtf8Mock.mockResolvedValue({
+      code: 0,
+      stdout: JSON.stringify({
+        run_dir: "/tmp/work/apollo",
+      }),
+      stderr: "",
+    });
+
+    const result = await runCapability({
+      id: "document-processing.ingest",
+      input: {
+        source: "paper.pdf",
+        runDir: "/tmp/work/apollo",
+        backend: "mineru",
+      },
+    });
+
+    expect(execFileUtf8Mock).toHaveBeenCalledWith(
+      "bash",
+      [
+        "/tmp/docpipe",
+        "ingest",
+        "paper.pdf",
+        "--run-dir",
+        "/tmp/work/apollo",
+        "--backend",
+        "mineru",
+      ],
+      expect.any(Object),
+    );
+    expect(captureDocpipeDocumentIngestToMemoryMock).toHaveBeenCalledWith({
+      sourcePath: "paper.pdf",
+      runDir: "/tmp/work/apollo",
+      backend: "mineru",
+      dryRun: false,
+    });
+    expect(result.output).toMatchObject({
+      run_dir: "/tmp/work/apollo",
+    });
+  });
+
+  it("captures explicit learning memory through the unified lifecycle helper", async () => {
+    const result = await runCapability({
+      id: "memory.capture-learning",
+      input: {
+        workspace: "/tmp/ws",
+        category: "learning",
+        title: "Project Binding",
+        text: "Prefer explicit project binding over inference.",
+        promotableText:
+          "Prefer explicit project binding over project-id inference when staging durable memory.",
+      },
+    });
+
+    expect(captureLearningObservationToMemoryMock).toHaveBeenCalledWith({
+      workspaceDir: "/tmp/ws",
+      cfg: expect.any(Object),
+      sessionKey: undefined,
+      activeProjectId: undefined,
+      category: "learning",
+      title: "Project Binding",
+      text: "Prefer explicit project binding over inference.",
+      promotableText:
+        "Prefer explicit project binding over project-id inference when staging durable memory.",
+      sourceRef: undefined,
+      scope: undefined,
+      tags: [],
+      evidence: [],
+      metadata: undefined,
+      projectState: undefined,
+    });
+    expect(result.output).toMatchObject({
+      workspaceDir: "/tmp/ws",
+      category: "learning",
+      candidateCount: 2,
+      promotableCandidateCount: 1,
+    });
+  });
+
+  it("captures completed turns through the unified lifecycle helper", async () => {
+    const result = await runCapability({
+      id: "memory.capture-turn",
+      input: {
+        workspace: "/tmp/ws",
+        sessionKey: "agent:main:discord:dm:u123",
+        userText: "记住：以后默认直接给结论，少解释。",
+        assistantText: "我会记住，以后按这个来。",
+      },
+    });
+
+    expect(captureTurnInteractionToMemoryMock).toHaveBeenCalledWith({
+      workspaceDir: "/tmp/ws",
+      cfg: expect.any(Object),
+      sessionKey: "agent:main:discord:dm:u123",
+      activeProjectId: undefined,
+      sourceRef: undefined,
+      scope: undefined,
+      sessionCtx: undefined,
+      userText: "记住：以后默认直接给结论，少解释。",
+      replyToText: undefined,
+      assistantText: "我会记住，以后按这个来。",
+    });
+    expect(result.output).toMatchObject({
+      workspaceDir: "/tmp/ws",
+      candidateCount: 2,
+      narrativeCandidateCount: 1,
+      promotableCandidateCount: 1,
+    });
+  });
+
+  it("captures durable tool results through the unified lifecycle helper", async () => {
+    const result = await runCapability({
+      id: "memory.capture-tool-result",
+      input: {
+        workspace: "/tmp/ws",
+        activeProjectId: "apollo",
+        toolName: "cron",
+        toolParams: {
+          action: "add",
+          job: {
+            name: "Apollo Reminder",
+          },
+        },
+        result: {
+          details: {
+            id: "cron-1",
+          },
+        },
+      },
+    });
+
+    expect(captureSuccessfulToolResultToMemoryMock).toHaveBeenCalledWith({
+      workspaceDir: "/tmp/ws",
+      cfg: expect.any(Object),
+      sessionKey: undefined,
+      activeProjectId: "apollo",
+      sourceRef: undefined,
+      scope: undefined,
+      toolName: "cron",
+      toolParams: {
+        action: "add",
+        job: {
+          name: "Apollo Reminder",
+        },
+      },
+      result: {
+        details: {
+          id: "cron-1",
+        },
+      },
+      error: undefined,
+      durationMs: undefined,
+      runId: undefined,
+      toolCallId: undefined,
+    });
+    expect(result.output).toMatchObject({
+      workspaceDir: "/tmp/ws",
+      candidateCount: 2,
+      narrativeCandidateCount: 1,
+      projectEventCandidateCount: 1,
+    });
+  });
+
+  it("captures cron run memory through the unified lifecycle helper", async () => {
+    const result = await runCapability({
+      id: "memory.capture-cron-run",
+      input: {
+        workspace: "/tmp/ws",
+        jobId: "daily-digest",
+        jobName: "Daily Digest",
+        status: "ok",
+        summary: "Generated digest with 6 highlights.",
+      },
+    });
+
+    expect(captureCronRunToMemoryMock).toHaveBeenCalledWith({
+      workspaceDir: "/tmp/ws",
+      cfg: expect.any(Object),
+      sessionKey: undefined,
+      activeProjectId: undefined,
+      sourceRef: undefined,
+      jobId: "daily-digest",
+      jobName: "Daily Digest",
+      status: "ok",
+      summary: "Generated digest with 6 highlights.",
+      error: undefined,
+      deliveryStatus: undefined,
+      durationMs: undefined,
+      nextRunAtMs: undefined,
+      model: undefined,
+      provider: undefined,
+      scope: undefined,
+      tags: [],
+      evidence: [],
+      metadata: undefined,
+      projectState: undefined,
+    });
+    expect(result.output).toMatchObject({
+      workspaceDir: "/tmp/ws",
+      candidateCount: 1,
+      errorCandidateCount: 0,
     });
   });
 });

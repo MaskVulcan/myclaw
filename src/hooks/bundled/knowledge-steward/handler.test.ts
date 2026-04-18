@@ -129,6 +129,26 @@ describe("knowledge-steward hook", () => {
       path.join(workspaceDir, "skills", "_incubator"),
     );
     const skillFiles = await listFilesRecursive(path.join(workspaceDir, "skills"));
+    const evaluationFiles = await listFilesRecursive(
+      path.join(workspaceDir, "memory", "steward", "evaluations"),
+    );
+    const policyFiles = await listFilesRecursive(path.join(workspaceDir, "memory", "policies"));
+    const artifactFiles = await listFilesRecursive(path.join(workspaceDir, "memory", "artifacts"));
+    const briefFiles = await listFilesRecursive(path.join(workspaceDir, "memory", "briefs"));
+    const digestFiles = await listFilesRecursive(path.join(workspaceDir, "memory", "digests"));
+    const archiveArtifactFiles = await listFilesRecursive(
+      path.join(workspaceDir, "memory", "artifacts", "archive-rollups"),
+    );
+    const graphArtifactFiles = await listFilesRecursive(
+      path.join(workspaceDir, "memory", "artifacts", "graph-rebuild"),
+    );
+    const morningBriefArtifactFiles = await listFilesRecursive(
+      path.join(workspaceDir, "memory", "artifacts", "morning-brief"),
+    );
+    const nightRoiArtifactFiles = await listFilesRecursive(
+      path.join(workspaceDir, "memory", "artifacts", "night-roi"),
+    );
+    const ontologyFiles = await listFilesRecursive(path.join(workspaceDir, "memory", "ontology"));
     const memoryIndex = await fs.readFile(path.join(workspaceDir, "MEMORY.md"), "utf-8");
     const userProfile = await fs.readFile(path.join(workspaceDir, "USER.md"), "utf-8");
     const ledgerPath = path.join(workspaceDir, "memory", "steward", "runs");
@@ -140,6 +160,17 @@ describe("knowledge-steward hook", () => {
     expect(inboxFiles.length).toBe(1);
     expect(incubatorFiles.length).toBe(1);
     expect(skillFiles.filter((file) => file.endsWith("SKILL.md")).length).toBe(0);
+    expect(evaluationFiles.length).toBe(1);
+    expect(policyFiles.length).toBe(1);
+    expect(briefFiles.length).toBe(1);
+    expect(digestFiles.length).toBe(1);
+    expect(artifactFiles.map((file) => path.basename(file))).toContain("freshness-report.json");
+    expect(artifactFiles.map((file) => path.basename(file))).toContain("freshness-report.md");
+    expect(archiveArtifactFiles.length).toBe(1);
+    expect(graphArtifactFiles.length).toBe(2);
+    expect(morningBriefArtifactFiles.length).toBe(1);
+    expect(nightRoiArtifactFiles.length).toBe(2);
+    expect(ontologyFiles.some((file) => file.endsWith("materialized.jsonl"))).toBe(true);
     expect(memoryIndex).toContain("Curated Topics");
     expect(userProfile).toContain("## Machine-Managed Profile");
     expect(userProfile).toContain("Remember that I prefer concise Chinese updates.");

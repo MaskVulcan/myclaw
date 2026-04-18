@@ -1,4 +1,5 @@
 export {
+  appendAgentWorkspaceFile,
   readAgentMemoryFile,
   resolveMemoryBackendConfig,
 } from "openclaw/plugin-sdk/memory-core-host-runtime-files";

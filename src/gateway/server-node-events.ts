@@ -38,6 +38,14 @@ function normalizeFiniteInteger(value: unknown): number | null {
   return typeof value === "number" && Number.isFinite(value) ? Math.trunc(value) : null;
 }
 
+function normalizeOptionalProjectId(value: unknown): string | undefined {
+  if (typeof value !== "string") {
+    return undefined;
+  }
+  const trimmed = value.trim();
+  return trimmed.length > 0 ? trimmed : undefined;
+}
+
 function resolveVoiceTranscriptFingerprint(obj: Record<string, unknown>, text: string): string {
   const eventId =
     normalizeNonEmptyString(obj.eventId) ??
@@ -271,6 +279,7 @@ export const handleNodeEvent = async (ctx: NodeEventContext, nodeId: string, evt
         return;
       }
       const sessionKeyRaw = typeof obj.sessionKey === "string" ? obj.sessionKey.trim() : "";
+      const activeProjectId = normalizeOptionalProjectId(obj.activeProjectId);
       const cfg = loadConfig();
       const rawMainKey = normalizeMainKey(cfg.session?.mainKey);
       const sessionKey = sessionKeyRaw.length > 0 ? sessionKeyRaw : rawMainKey;
@@ -304,6 +313,7 @@ export const handleNodeEvent = async (ctx: NodeEventContext, nodeId: string, evt
         {
           runId,
           message: text,
+          activeProjectId,
           sessionId,
           sessionKey: canonicalKey,
           thinking: "low",
@@ -343,6 +353,7 @@ export const handleNodeEvent = async (ctx: NodeEventContext, nodeId: string, evt
         receiptText?: string | null;
         to?: string | null;
         channel?: string | null;
+        activeProjectId?: string | null;
         timeoutSeconds?: number | null;
         key?: string | null;
       };
@@ -386,6 +397,7 @@ export const handleNodeEvent = async (ctx: NodeEventContext, nodeId: string, evt
         receiptTextRaw || "Just received your iOS share + request, working on it.";
 
       const sessionKeyRaw = (link?.sessionKey ?? "").trim();
+      const activeProjectId = normalizeOptionalProjectId(link?.activeProjectId);
       const sessionKey = sessionKeyRaw.length > 0 ? sessionKeyRaw : `node-${nodeId}`;
       const cfg = loadConfig();
       const { storePath, entry, canonicalKey } = loadSessionEntry(sessionKey);
@@ -437,6 +449,7 @@ export const handleNodeEvent = async (ctx: NodeEventContext, nodeId: string, evt
           runId: sessionId,
           message,
           images,
+          activeProjectId,
           sessionId,
           sessionKey: canonicalKey,
           thinking: link?.thinking ?? undefined,

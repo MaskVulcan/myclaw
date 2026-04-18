@@ -104,6 +104,8 @@ export function createOpenClawTools(
     senderIsOwner?: boolean;
     /** Ephemeral session UUID — regenerated on /new and /reset. */
     sessionId?: string;
+    /** Explicit active project scope for plugin-owned tools and scoped recall. */
+    activeProjectId?: string;
     /**
      * Workspace directory to pass to spawned subagents for inheritance.
      * Defaults to workspaceDir. Use this to pass the actual agent workspace when the
@@ -139,7 +141,7 @@ export function createOpenClawTools(
       : undefined;
   const imageTool = options?.agentDir?.trim()
     ? createImageTool({
-        config: options?.config,
+        config: resolvedConfig,
         agentDir: options.agentDir,
         workspaceDir,
         sandbox,
@@ -148,7 +150,7 @@ export function createOpenClawTools(
       })
     : null;
   const imageGenerateTool = createImageGenerateTool({
-    config: options?.config,
+    config: resolvedConfig,
     agentDir: options?.agentDir,
     workspaceDir,
     sandbox,
@@ -156,7 +158,7 @@ export function createOpenClawTools(
   });
   const pdfTool = options?.agentDir?.trim()
     ? createPdfTool({
-        config: options?.config,
+        config: resolvedConfig,
         agentDir: options.agentDir,
         workspaceDir,
         sandbox,
@@ -164,12 +166,12 @@ export function createOpenClawTools(
       })
     : null;
   const webSearchTool = createWebSearchTool({
-    config: options?.config,
+    config: resolvedConfig,
     sandboxed: options?.sandboxed,
     runtimeWebSearch: runtimeWebTools?.search,
   });
   const webFetchTool = createWebFetchTool({
-    config: options?.config,
+    config: resolvedConfig,
     sandboxed: options?.sandboxed,
     runtimeFirecrawl: runtimeWebTools?.fetch.firecrawl,
   });
@@ -179,7 +181,7 @@ export function createOpenClawTools(
         agentAccountId: options?.agentAccountId,
         agentSessionKey: options?.agentSessionKey,
         sessionId: options?.sessionId,
-        config: options?.config,
+        config: resolvedConfig,
         currentChannelId: options?.currentChannelId,
         currentChannelProvider: options?.agentChannel,
         currentThreadTs: options?.currentThreadTs,
@@ -209,7 +211,7 @@ export function createOpenClawTools(
         })
       : nodesToolBase;
   const tools: AnyAgentTool[] = [
-    createCanvasTool({ config: options?.config }),
+    createCanvasTool({ config: resolvedConfig }),
     nodesTool,
     createCronTool({
       agentSessionKey: options?.agentSessionKey,
@@ -217,12 +219,12 @@ export function createOpenClawTools(
     ...(messageTool ? [messageTool] : []),
     createTtsTool({
       agentChannel: options?.agentChannel,
-      config: options?.config,
+      config: resolvedConfig,
     }),
     ...(imageGenerateTool ? [imageGenerateTool] : []),
     createGatewayTool({
       agentSessionKey: options?.agentSessionKey,
-      config: options?.config,
+      config: resolvedConfig,
     }),
     createAgentsListTool({
       agentSessionKey: options?.agentSessionKey,
@@ -268,6 +270,7 @@ export function createOpenClawTools(
       agentGroupId: options?.agentGroupId,
       agentGroupChannel: options?.agentGroupChannel,
       agentGroupSpace: options?.agentGroupSpace,
+      activeProjectId: options?.activeProjectId,
       sandboxed: options?.sandboxed,
       requesterAgentIdOverride: options?.requesterAgentIdOverride,
       workspaceDir: spawnWorkspaceDir,

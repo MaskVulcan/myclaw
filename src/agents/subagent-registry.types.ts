@@ -14,6 +14,7 @@ export type SubagentRunRecord = {
   cleanup: "delete" | "keep";
   label?: string;
   model?: string;
+  activeProjectId?: string;
   workspaceDir?: string;
   worktreeDir?: string;
   worktreeRepoDir?: string;

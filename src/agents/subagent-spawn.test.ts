@@ -2,8 +2,6 @@ import os from "node:os";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   createSubagentSpawnTestConfig,
-  expectPersistedRuntimeModel,
-  installSessionStoreCaptureMock,
   loadSubagentSpawnModuleForTest,
 } from "./subagent-spawn.test-helpers.js";
 import { installAcceptedSubagentGatewayMock } from "./test-helpers/subagent-gateway.js";
@@ -74,23 +72,30 @@ describe("spawnSubagentDirect seam flow", () => {
 
   it("accepts a spawned run across session patching, runtime-model persistence, registry registration, and lifecycle emission", async () => {
     const operations: string[] = [];
-    let persistedStore: Record<string, Record<string, unknown>> | undefined;
+    let agentRequest:
+      | {
+          method?: string;
+          params?: {
+            activeProjectId?: string;
+          };
+        }
+      | undefined;
 
     hoisted.callGatewayMock.mockImplementation(async (request: { method?: string }) => {
       operations.push(`gateway:${request.method ?? "unknown"}`);
       if (request.method === "agent") {
+        agentRequest = request as {
+          method?: string;
+          params?: {
+            activeProjectId?: string;
+          };
+        };
         return { runId: "run-1" };
       }
       if (request.method?.startsWith("sessions.")) {
         return { ok: true };
       }
       return {};
-    });
-    installSessionStoreCaptureMock(hoisted.updateSessionStoreMock, {
-      operations,
-      onStore: (store) => {
-        persistedStore = store;
-      },
     });
 
     const result = await spawnSubagentDirect(
@@ -103,6 +108,7 @@ describe("spawnSubagentDirect seam flow", () => {
         agentChannel: "discord",
         agentAccountId: "acct-1",
         agentTo: "user-1",
+        activeProjectId: "apollo",
         workspaceDir: "/tmp/requester-workspace",
       },
     );
@@ -117,7 +123,6 @@ describe("spawnSubagentDirect seam flow", () => {
 
     const childSessionKey = result.childSessionKey as string;
     expect(hoisted.pruneLegacyStoreKeysMock).toHaveBeenCalledTimes(1);
-    expect(hoisted.updateSessionStoreMock).toHaveBeenCalledTimes(1);
     expect(hoisted.registerSubagentRunMock).toHaveBeenCalledWith(
       expect.objectContaining({
         runId: "run-1",
@@ -133,28 +138,22 @@ describe("spawnSubagentDirect seam flow", () => {
         task: "inspect the spawn seam",
         cleanup: "keep",
         model: "openai-codex/gpt-5.4",
+        activeProjectId: "apollo",
         workspaceDir: "/tmp/requester-workspace",
         expectsCompletionMessage: true,
         spawnMode: "run",
       }),
     );
+    expect(agentRequest?.params?.activeProjectId).toBe("apollo");
     expect(hoisted.emitSessionLifecycleEventMock).toHaveBeenCalledWith({
       sessionKey: childSessionKey,
       reason: "create",
       parentSessionKey: "agent:main:main",
       label: undefined,
     });
-
-    expectPersistedRuntimeModel({
-      persistedStore,
-      sessionKey: childSessionKey,
-      provider: "openai-codex",
-      model: "gpt-5.4",
-    });
     expect(operations.indexOf("gateway:sessions.patch")).toBeGreaterThan(-1);
-    expect(operations.indexOf("store:update")).toBeGreaterThan(
+    expect(operations.indexOf("gateway:agent")).toBeGreaterThan(
       operations.indexOf("gateway:sessions.patch"),
     );
-    expect(operations.indexOf("gateway:agent")).toBeGreaterThan(operations.indexOf("store:update"));
   });
 });

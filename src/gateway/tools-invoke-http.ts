@@ -30,12 +30,27 @@ type ToolsInvokeBody = {
   action?: unknown;
   args?: unknown;
   sessionKey?: unknown;
+  activeProjectId?: unknown;
   dryRun?: unknown;
 };
 
 function resolveSessionKeyFromBody(body: ToolsInvokeBody): string | undefined {
   if (typeof body.sessionKey === "string" && body.sessionKey.trim()) {
     return body.sessionKey.trim();
+  }
+  return undefined;
+}
+
+function resolveActiveProjectId(params: {
+  body: ToolsInvokeBody;
+  req: IncomingMessage;
+}): string | undefined {
+  if (typeof params.body.activeProjectId === "string" && params.body.activeProjectId.trim()) {
+    return params.body.activeProjectId.trim();
+  }
+  const headerValue = getHeader(params.req, "x-openclaw-project-id");
+  if (headerValue?.trim()) {
+    return headerValue.trim();
   }
   return undefined;
 }
@@ -193,6 +208,10 @@ export async function handleToolsInvokeHttpRequest(
   const rawSessionKey = resolveSessionKeyFromBody(body);
   const sessionKey =
     !rawSessionKey || rawSessionKey === "main" ? resolveMainSessionKey(cfg) : rawSessionKey;
+  const activeProjectId = resolveActiveProjectId({
+    body,
+    req,
+  });
 
   // Resolve message channel/account hints (optional headers) for policy inheritance.
   const messageChannel = normalizeMessageChannel(
@@ -215,6 +234,7 @@ export async function handleToolsInvokeHttpRequest(
   // Build tool list (core + plugin tools).
   const allTools = createOpenClawTools({
     agentSessionKey: sessionKey,
+    activeProjectId,
     agentChannel: messageChannel ?? undefined,
     agentAccountId: accountId,
     agentTo,

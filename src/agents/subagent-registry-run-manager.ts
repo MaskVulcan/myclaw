@@ -268,6 +268,7 @@ export function createSubagentRunManager(params: {
     cleanup: "delete" | "keep";
     label?: string;
     model?: string;
+    activeProjectId?: string;
     workspaceDir?: string;
     worktreeDir?: string;
     worktreeRepoDir?: string;
@@ -305,6 +306,7 @@ export function createSubagentRunManager(params: {
       spawnMode,
       label: registerParams.label,
       model: registerParams.model,
+      activeProjectId: registerParams.activeProjectId,
       workspaceDir: registerParams.workspaceDir,
       worktreeDir: registerParams.worktreeDir,
       worktreeRepoDir: registerParams.worktreeRepoDir,

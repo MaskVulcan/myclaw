@@ -136,6 +136,27 @@ describe("workspace path resolution", () => {
     });
   });
 
+  it("injects memory runtime context env vars into exec commands", async () => {
+    await withTempDir("openclaw-ws-", async (workspaceDir) => {
+      const tools = createOpenClawCodingTools({
+        workspaceDir,
+        sessionKey: "agent:main:test",
+        activeProjectId: "apollo",
+        exec: { host: "gateway", ask: "off", security: "full" },
+      });
+      const execTool = tools.find((tool) => tool.name === "exec");
+      expect(execTool).toBeDefined();
+
+      const result = await execTool?.execute("ws-exec-env", {
+        command:
+          'printf "%s|%s|%s|%s" "${OPENCLAW_WORKSPACE_DIR:-}" "${OPENCLAW_AGENT_ID:-}" "${OPENCLAW_SESSION_KEY:-}" "${OPENCLAW_ACTIVE_PROJECT_ID:-}"',
+      });
+      const text = result?.content.find((entry) => entry.type === "text")?.text?.trim() ?? "";
+
+      expect(text).toBe(`${workspaceDir}|main|agent:main:test|apollo`);
+    });
+  });
+
   it("rejects @-prefixed absolute paths outside workspace when workspaceOnly is enabled", async () => {
     await withTempDir("openclaw-ws-", async (workspaceDir) => {
       const cfg: OpenClawConfig = { tools: { fs: { workspaceOnly: true } } };

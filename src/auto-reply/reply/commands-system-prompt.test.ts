@@ -123,4 +123,33 @@ describe("resolveCommandsSystemPromptBundle", () => {
       }),
     );
   });
+
+  it("forwards activeProjectId into coding tools runtime", async () => {
+    const { resolveCommandsSystemPromptBundle } = await import("./commands-system-prompt.js");
+    await resolveCommandsSystemPromptBundle({
+      ...makeParams(),
+      activeProjectId: "apollo",
+    });
+
+    expect(createOpenClawCodingToolsMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        activeProjectId: "apollo",
+      }),
+    );
+  });
+
+  it("forwards activeProjectId into bootstrap context resolution", async () => {
+    const bootstrapFiles = await import("../../agents/bootstrap-files.js");
+    const { resolveCommandsSystemPromptBundle } = await import("./commands-system-prompt.js");
+    await resolveCommandsSystemPromptBundle({
+      ...makeParams(),
+      activeProjectId: "apollo",
+    });
+
+    expect(bootstrapFiles.resolveBootstrapContextForRun).toHaveBeenCalledWith(
+      expect.objectContaining({
+        activeProjectId: "apollo",
+      }),
+    );
+  });
 });

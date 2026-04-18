@@ -191,6 +191,7 @@ export function createFollowupRunner(params: {
                 allowGatewaySubagentBinding: true,
                 sessionId: queued.run.sessionId,
                 sessionKey: queued.run.sessionKey,
+                activeProjectId: queued.run.activeProjectId,
                 agentId: queued.run.agentId,
                 trigger: "user",
                 messageChannel: queued.originatingChannel ?? undefined,

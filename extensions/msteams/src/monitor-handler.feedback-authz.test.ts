@@ -19,6 +19,9 @@ import type { MSTeamsTurnContext } from "./sdk-types.js";
 const feedbackReflectionMockState = vi.hoisted(() => ({
   runFeedbackReflection: vi.fn(),
 }));
+const learningCaptureMockState = vi.hoisted(() => ({
+  captureLearningObservationToMemory: vi.fn(),
+}));
 
 vi.mock("./feedback-reflection.js", async () => {
   const actual = await vi.importActual<typeof import("./feedback-reflection.js")>(
@@ -27,6 +30,17 @@ vi.mock("./feedback-reflection.js", async () => {
   return {
     ...actual,
     runFeedbackReflection: feedbackReflectionMockState.runFeedbackReflection,
+  };
+});
+
+vi.mock("../../../src/memory-lifecycle/learning-capture.js", async () => {
+  const actual = await vi.importActual<
+    typeof import("../../../src/memory-lifecycle/learning-capture.js")
+  >("../../../src/memory-lifecycle/learning-capture.js");
+  return {
+    ...actual,
+    captureLearningObservationToMemory: (...args: unknown[]) =>
+      learningCaptureMockState.captureLearningObservationToMemory(...args),
   };
 });
 
@@ -138,6 +152,11 @@ async function withFeedbackHandler(params: {
       createActivityHandler(originalRun),
       createDeps({
         cfg: {
+          agents: {
+            defaults: {
+              workspace: tmpDir,
+            },
+          },
           ...params.cfg,
           session: { store: tmpDir },
         },
@@ -157,6 +176,14 @@ describe("msteams feedback invoke authz", () => {
   beforeEach(() => {
     feedbackReflectionMockState.runFeedbackReflection.mockReset();
     feedbackReflectionMockState.runFeedbackReflection.mockResolvedValue(undefined);
+    learningCaptureMockState.captureLearningObservationToMemory.mockReset();
+    learningCaptureMockState.captureLearningObservationToMemory.mockResolvedValue({
+      captured: true,
+      category: "error",
+      candidateCount: 1,
+      targetPaths: [".learnings/users/msteams/owner-aad/ERRORS.md"],
+      promotableCandidateCount: 0,
+    });
   });
 
   it("records feedback for an allowlisted DM sender", async () => {
@@ -190,6 +217,7 @@ describe("msteams feedback invoke authz", () => {
           sessionKey: "msteams:direct:owner-aad",
           conversationId: "a:personal-chat",
         });
+        expect(learningCaptureMockState.captureLearningObservationToMemory).not.toHaveBeenCalled();
         expect(originalRun).not.toHaveBeenCalled();
       },
     });
@@ -231,6 +259,7 @@ describe("msteams feedback invoke authz", () => {
           comment: "allowed dm feedback",
           sessionKey: "msteams:direct:owner-aad",
         });
+        expect(learningCaptureMockState.captureLearningObservationToMemory).not.toHaveBeenCalled();
         expect(originalRun).not.toHaveBeenCalled();
       },
     });
@@ -257,6 +286,49 @@ describe("msteams feedback invoke authz", () => {
       assertResult: async ({ tmpDir, originalRun }) => {
         await expectFileMissing(path.join(tmpDir, "msteams_direct_attacker-aad.jsonl"));
         expect(feedbackReflectionMockState.runFeedbackReflection).not.toHaveBeenCalled();
+        expect(learningCaptureMockState.captureLearningObservationToMemory).not.toHaveBeenCalled();
+        expect(originalRun).not.toHaveBeenCalled();
+      },
+    });
+  });
+
+  it("captures negative feedback as a scoped error learning before reflection", async () => {
+    await withFeedbackHandler({
+      cfg: {
+        channels: {
+          msteams: {
+            dmPolicy: "allowlist",
+            allowFrom: ["owner-aad"],
+            feedbackReflection: true,
+          },
+        },
+      } as OpenClawConfig,
+      context: {
+        reaction: "dislike",
+        conversationId: "a:personal-chat;messageid=bot-msg-1",
+        conversationType: "personal",
+        senderId: "owner-aad",
+        senderName: "Owner",
+        comment: "你这次没有按我要求的格式回复",
+      },
+      assertResult: async ({ originalRun }) => {
+        expect(learningCaptureMockState.captureLearningObservationToMemory).toHaveBeenCalledWith(
+          expect.objectContaining({
+            category: "error",
+            workspaceDir: expect.any(String),
+            agentId: "default",
+            sessionKey: "msteams:direct:owner-aad",
+            scope: {
+              visibility: "private",
+              channelId: "msteams",
+              userId: "owner-aad",
+              chatId: "owner-aad",
+              sessionKey: "msteams:direct:owner-aad",
+            },
+            tags: expect.arrayContaining(["feedback", "msteams", "negative-feedback"]),
+          }),
+        );
+        expect(feedbackReflectionMockState.runFeedbackReflection).toHaveBeenCalledTimes(1);
         expect(originalRun).not.toHaveBeenCalled();
       },
     });
@@ -299,6 +371,7 @@ describe("msteams feedback invoke authz", () => {
 
       await expectFileMissing(path.join(tmpDir, "msteams_group_19_group_thread_tacv2.jsonl"));
       expect(feedbackReflectionMockState.runFeedbackReflection).not.toHaveBeenCalled();
+      expect(learningCaptureMockState.captureLearningObservationToMemory).not.toHaveBeenCalled();
       expect(originalRun).not.toHaveBeenCalled();
     } finally {
       await rm(tmpDir, { recursive: true, force: true });

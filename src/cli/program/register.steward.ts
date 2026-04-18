@@ -1,11 +1,19 @@
 import type { Command } from "commander";
 import {
+  stewardAdjustMemoryPolicyCommand,
+  stewardArchiveMemoryCommand,
   stewardCurateCommand,
   stewardCycleCommand,
+  stewardDigestCommand,
+  stewardEvaluateMemoryCommand,
+  stewardFreshnessCommand,
   stewardIncubateSkillsCommand,
   stewardIngestCommand,
   stewardMaintainCommand,
+  stewardMorningBriefCommand,
+  stewardNightRoiCommand,
   stewardPromoteSkillsCommand,
+  stewardRebuildGraphCommand,
 } from "../../commands/steward.js";
 import { defaultRuntime } from "../../runtime.js";
 import { theme } from "../../terminal/theme.js";
@@ -42,6 +50,38 @@ export function registerStewardCommand(program: Command) {
             "Split oversized evidence, rebuild MEMORY.md links, and clean malformed candidates.",
           ],
           [
+            "openclaw steward evaluate-memory --workspace ~/vaults/main --apply",
+            "Evaluate recall/promotion feedback and write memory policy recommendations.",
+          ],
+          [
+            "openclaw steward adjust-memory-policy --workspace ~/vaults/main --apply",
+            "Apply the latest memory policy recommendations into memory/policies/current.json.",
+          ],
+          [
+            "openclaw steward archive-memory --workspace ~/vaults/main --apply",
+            "Generate monthly/yearly archive rollups for older daily memory notes.",
+          ],
+          [
+            "openclaw steward rebuild-graph --workspace ~/vaults/main --apply",
+            "Rebuild the structured ontology/materialized graph view from narrative and structured sources.",
+          ],
+          [
+            "openclaw steward digest --workspace ~/vaults/main --apply",
+            "Generate the daily digest artifact from memory, meetings, projects, and corpus.",
+          ],
+          [
+            "openclaw steward morning-brief --workspace ~/vaults/main --apply",
+            "Generate the morning brief artifact from digests, open actions, and project state.",
+          ],
+          [
+            "openclaw steward freshness --workspace ~/vaults/main --apply",
+            "Generate memory freshness artifacts and stale-plane alerts.",
+          ],
+          [
+            "openclaw steward night-roi --workspace ~/vaults/main --apply",
+            "Summarize safe-ops productivity into a night ROI ledger and artifact.",
+          ],
+          [
             "openclaw steward incubate-skills --workspace ~/vaults/main --apply",
             "Cluster repeated skill candidates into incubator notes.",
           ],
@@ -51,7 +91,7 @@ export function registerStewardCommand(program: Command) {
           ],
           [
             "openclaw steward cycle --workspace ~/vaults/main --apply",
-            "Run ingest, curate, maintain, incubate-skills, and promote-skills as one pipeline.",
+            "Run ingest, curate, maintain, archive-memory, rebuild-graph, digest, morning-brief, evaluate-memory, adjust-memory-policy, freshness, night-roi, incubate-skills, and promote-skills as one pipeline.",
           ],
         ])}`,
     );
@@ -136,6 +176,210 @@ export function registerStewardCommand(program: Command) {
     });
 
   steward
+    .command("evaluate-memory")
+    .description("Evaluate recall usage, promotion outcomes, and memory policy pressure")
+    .option("--workspace <dir>", "Explicit workspace directory for steward outputs")
+    .option(
+      "--agent <id>",
+      "Agent id whose workspace should be evaluated when --workspace is omitted",
+    )
+    .option(
+      "--lookback-days <count>",
+      "How many recent days of recall/promotion ledgers to inspect",
+      "14",
+    )
+    .option("--apply", "Write evaluation snapshots and policy-adjustment ledgers", false)
+    .option("--json", "Output JSON", false)
+    .action(async (opts) => {
+      await runCommandWithRuntime(defaultRuntime, async () => {
+        await stewardEvaluateMemoryCommand(
+          {
+            workspace: opts.workspace as string | undefined,
+            agent: opts.agent as string | undefined,
+            lookbackDays: opts.lookbackDays as string | undefined,
+            apply: Boolean(opts.apply),
+            json: Boolean(opts.json),
+          },
+          defaultRuntime,
+        );
+      });
+    });
+
+  steward
+    .command("adjust-memory-policy")
+    .description("Apply the latest evaluated memory policy recommendations")
+    .option("--workspace <dir>", "Explicit workspace directory for steward outputs")
+    .option(
+      "--agent <id>",
+      "Agent id whose workspace policy should be adjusted when --workspace is omitted",
+    )
+    .option("--apply", "Write memory policy state and policy-application ledgers", false)
+    .option("--json", "Output JSON", false)
+    .action(async (opts) => {
+      await runCommandWithRuntime(defaultRuntime, async () => {
+        await stewardAdjustMemoryPolicyCommand(
+          {
+            workspace: opts.workspace as string | undefined,
+            agent: opts.agent as string | undefined,
+            apply: Boolean(opts.apply),
+            json: Boolean(opts.json),
+          },
+          defaultRuntime,
+        );
+      });
+    });
+
+  steward
+    .command("archive-memory")
+    .description("Generate monthly and yearly archive rollups for older daily memory")
+    .option("--workspace <dir>", "Explicit workspace directory for steward outputs")
+    .option(
+      "--agent <id>",
+      "Agent id whose workspace archive should be generated when --workspace is omitted",
+    )
+    .option("--apply", "Write archive rollups, archive artifacts, and ledgers", false)
+    .option("--json", "Output JSON", false)
+    .action(async (opts) => {
+      await runCommandWithRuntime(defaultRuntime, async () => {
+        await stewardArchiveMemoryCommand(
+          {
+            workspace: opts.workspace as string | undefined,
+            agent: opts.agent as string | undefined,
+            apply: Boolean(opts.apply),
+            json: Boolean(opts.json),
+          },
+          defaultRuntime,
+        );
+      });
+    });
+
+  steward
+    .command("rebuild-graph")
+    .description("Rebuild the materialized ontology graph from narrative and structured memory")
+    .option("--workspace <dir>", "Explicit workspace directory for steward outputs")
+    .option(
+      "--agent <id>",
+      "Agent id whose workspace graph should be rebuilt when --workspace is omitted",
+    )
+    .option(
+      "--apply",
+      "Write materialized ontology graph, snapshots, artifacts, and ledgers",
+      false,
+    )
+    .option("--json", "Output JSON", false)
+    .action(async (opts) => {
+      await runCommandWithRuntime(defaultRuntime, async () => {
+        await stewardRebuildGraphCommand(
+          {
+            workspace: opts.workspace as string | undefined,
+            agent: opts.agent as string | undefined,
+            apply: Boolean(opts.apply),
+            json: Boolean(opts.json),
+          },
+          defaultRuntime,
+        );
+      });
+    });
+
+  steward
+    .command("digest")
+    .description("Generate a daily digest artifact from unified memory planes")
+    .option("--workspace <dir>", "Explicit workspace directory for steward outputs")
+    .option(
+      "--agent <id>",
+      "Agent id whose workspace digest should be generated when --workspace is omitted",
+    )
+    .option("--apply", "Write digest artifacts and digest ledgers", false)
+    .option("--json", "Output JSON", false)
+    .action(async (opts) => {
+      await runCommandWithRuntime(defaultRuntime, async () => {
+        await stewardDigestCommand(
+          {
+            workspace: opts.workspace as string | undefined,
+            agent: opts.agent as string | undefined,
+            apply: Boolean(opts.apply),
+            json: Boolean(opts.json),
+          },
+          defaultRuntime,
+        );
+      });
+    });
+
+  steward
+    .command("morning-brief")
+    .description("Generate a morning brief artifact from digest, action, and project memory")
+    .option("--workspace <dir>", "Explicit workspace directory for steward outputs")
+    .option(
+      "--agent <id>",
+      "Agent id whose workspace morning brief should be generated when --workspace is omitted",
+    )
+    .option("--apply", "Write morning brief artifacts and ledgers", false)
+    .option("--json", "Output JSON", false)
+    .action(async (opts) => {
+      await runCommandWithRuntime(defaultRuntime, async () => {
+        await stewardMorningBriefCommand(
+          {
+            workspace: opts.workspace as string | undefined,
+            agent: opts.agent as string | undefined,
+            apply: Boolean(opts.apply),
+            json: Boolean(opts.json),
+          },
+          defaultRuntime,
+        );
+      });
+    });
+
+  steward
+    .command("freshness")
+    .description("Generate a freshness heartbeat for memory planes, jobs, and projects")
+    .option("--workspace <dir>", "Explicit workspace directory for steward outputs")
+    .option(
+      "--agent <id>",
+      "Agent id whose workspace freshness should be checked when --workspace is omitted",
+    )
+    .option("--apply", "Write freshness artifacts and freshness ledgers", false)
+    .option("--json", "Output JSON", false)
+    .action(async (opts) => {
+      await runCommandWithRuntime(defaultRuntime, async () => {
+        await stewardFreshnessCommand(
+          {
+            workspace: opts.workspace as string | undefined,
+            agent: opts.agent as string | undefined,
+            apply: Boolean(opts.apply),
+            json: Boolean(opts.json),
+          },
+          defaultRuntime,
+        );
+      });
+    });
+
+  steward
+    .command("night-roi")
+    .description("Summarize automation ROI from safe-ops memory ledgers")
+    .option("--workspace <dir>", "Explicit workspace directory for steward outputs")
+    .option(
+      "--agent <id>",
+      "Agent id whose workspace ROI should be evaluated when --workspace is omitted",
+    )
+    .option("--lookback-days <count>", "How many recent days of safe-ops ledgers to inspect", "14")
+    .option("--apply", "Write night ROI artifacts and ledger entries", false)
+    .option("--json", "Output JSON", false)
+    .action(async (opts) => {
+      await runCommandWithRuntime(defaultRuntime, async () => {
+        await stewardNightRoiCommand(
+          {
+            workspace: opts.workspace as string | undefined,
+            agent: opts.agent as string | undefined,
+            lookbackDays: opts.lookbackDays as string | undefined,
+            apply: Boolean(opts.apply),
+            json: Boolean(opts.json),
+          },
+          defaultRuntime,
+        );
+      });
+    });
+
+  steward
     .command("incubate-skills")
     .description("Cluster repeated staged skill candidates into incubator notes")
     .option("--workspace <dir>", "Explicit workspace directory for steward outputs")
@@ -199,6 +443,11 @@ export function registerStewardCommand(program: Command) {
     .option("--active <minutes>", "Only inspect sessions updated within the past N minutes")
     .option("--recent <count>", "How many recent sessions to inspect", "5")
     .option("--curate-limit <count>", "How many staged memory candidates to inspect", "20")
+    .option(
+      "--evaluate-lookback-days <count>",
+      "How many recent days of memory recall/promotion ledgers to evaluate",
+      "14",
+    )
     .option("--incubate-limit <count>", "How many staged skill candidates to inspect", "50")
     .option("--promote-limit <count>", "How many incubator notes to inspect", "50")
     .option("--min-candidates <count>", "Minimum clustered candidates required for promotion", "2")
@@ -215,6 +464,7 @@ export function registerStewardCommand(program: Command) {
             active: opts.active as string | undefined,
             recent: opts.recent as string | undefined,
             curateLimit: opts.curateLimit as string | undefined,
+            evaluateLookbackDays: opts.evaluateLookbackDays as string | undefined,
             incubateLimit: opts.incubateLimit as string | undefined,
             promoteLimit: opts.promoteLimit as string | undefined,
             minCandidates: opts.minCandidates as string | undefined,

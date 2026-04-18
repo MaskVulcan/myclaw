@@ -41,6 +41,11 @@ function buildMemorySection(params: {
   isMinimal: boolean;
   availableTools: Set<string>;
   citationsMode?: MemoryCitationsMode;
+  workspaceDir: string;
+  agentId?: string;
+  sessionKey?: string;
+  activeProjectId?: string;
+  contextFiles?: EmbeddedContextFile[];
 }) {
   if (params.isMinimal) {
     return [];
@@ -48,6 +53,11 @@ function buildMemorySection(params: {
   return resolveDefaultMemoryProviderKernel().systemPromptBlock({
     availableTools: params.availableTools,
     citationsMode: params.citationsMode,
+    workspaceDir: params.workspaceDir,
+    agentId: params.agentId,
+    sessionKey: params.sessionKey,
+    activeProjectId: params.activeProjectId,
+    contextFiles: params.contextFiles,
   });
 }
 
@@ -190,6 +200,8 @@ export function buildAgentSystemPrompt(params: {
   userTime?: string;
   userTimeFormat?: ResolvedTimeFormat;
   contextFiles?: EmbeddedContextFile[];
+  sessionKey?: string;
+  activeProjectId?: string;
   skillsPrompt?: string;
   heartbeatPrompt?: string;
   docsPath?: string;
@@ -397,6 +409,11 @@ export function buildAgentSystemPrompt(params: {
     isMinimal,
     availableTools,
     citationsMode: params.memoryCitationsMode,
+    workspaceDir: params.workspaceDir,
+    agentId: params.runtimeInfo?.agentId,
+    sessionKey: params.sessionKey,
+    activeProjectId: params.activeProjectId,
+    contextFiles: params.contextFiles,
   });
   const docsSection = buildDocsSection({
     docsPath: params.docsPath,

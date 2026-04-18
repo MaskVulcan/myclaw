@@ -25,6 +25,7 @@ export function buildEmbeddedSystemPrompt(params: {
     level: "minimal" | "extensive";
     channel: string;
   };
+  activeProjectId?: string;
   workspaceNotes?: string[];
   /** Controls which hardcoded sections to include. Defaults to "full". */
   promptMode?: PromptMode;
@@ -46,6 +47,7 @@ export function buildEmbeddedSystemPrompt(params: {
   messageToolHints?: string[];
   sandboxInfo?: EmbeddedSandboxInfo;
   tools: AgentTool[];
+  sessionKey?: string;
   modelAliasLines: string[];
   userTimezone: string;
   userTime?: string;
@@ -68,6 +70,8 @@ export function buildEmbeddedSystemPrompt(params: {
     ttsHint: params.ttsHint,
     workspaceNotes: params.workspaceNotes,
     reactionGuidance: params.reactionGuidance,
+    sessionKey: params.sessionKey,
+    activeProjectId: params.activeProjectId,
     promptMode: params.promptMode,
     acpEnabled: params.acpEnabled,
     runtimeInfo: params.runtimeInfo,

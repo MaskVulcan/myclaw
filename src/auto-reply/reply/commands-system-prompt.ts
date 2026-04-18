@@ -33,6 +33,7 @@ export async function resolveCommandsSystemPromptBundle(
     config: params.cfg,
     sessionKey: params.sessionKey,
     sessionId: params.sessionEntry?.sessionId,
+    activeProjectId: params.activeProjectId,
   });
   const skillsSnapshot = (() => {
     try {
@@ -66,6 +67,7 @@ export async function resolveCommandsSystemPromptBundle(
         senderIsOwner: params.command.senderIsOwner,
         modelProvider: params.provider,
         modelId: params.model,
+        activeProjectId: params.activeProjectId,
       });
     } catch {
       return [];
@@ -127,6 +129,8 @@ export async function resolveCommandsSystemPromptBundle(
     skillsPrompt,
     heartbeatPrompt: undefined,
     ttsHint,
+    sessionKey: params.sessionKey,
+    activeProjectId: params.activeProjectId,
     acpEnabled: params.cfg?.acp?.enabled !== false,
     runtimeInfo,
     sandboxInfo,

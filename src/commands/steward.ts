@@ -16,6 +16,57 @@ import {
   readSessionTitleFieldsFromTranscript,
   type SessionPreviewItem,
 } from "../gateway/session-utils.js";
+import {
+  adjustUnifiedMemoryPolicy,
+  type AdjustUnifiedMemoryPolicyResult,
+} from "../memory-lifecycle/adjust-policy.js";
+import {
+  generateUnifiedArchiveRollups,
+  type MemoryArchiveRollupResult,
+} from "../memory-lifecycle/archive.js";
+import {
+  promoteEligibleCuratedMemoryCandidates,
+  type CuratedPromotionResult,
+} from "../memory-lifecycle/curated-promotion.js";
+import {
+  generateUnifiedDailyDigest,
+  type MemoryDailyDigestResult,
+} from "../memory-lifecycle/digest.js";
+import {
+  evaluateUnifiedMemoryEvolution,
+  type MemoryEvolutionEvaluationResult,
+} from "../memory-lifecycle/evaluate.js";
+import {
+  evaluateUnifiedMemoryFreshness,
+  type MemoryFreshnessReport,
+} from "../memory-lifecycle/freshness.js";
+import {
+  rebuildStructuredMemoryGraph,
+  type MemoryGraphRebuildResult,
+} from "../memory-lifecycle/graph-rebuild.js";
+import {
+  MEMORY_MAINTENANCE_JOB_ADJUST_MEMORY_POLICY,
+  MEMORY_MAINTENANCE_JOB_ARCHIVE_ROLLUP,
+  MEMORY_MAINTENANCE_JOB_DAILY_DIGEST,
+  MEMORY_MAINTENANCE_JOB_EVALUATE_MEMORY,
+  MEMORY_MAINTENANCE_JOB_FRESHNESS_HEARTBEAT,
+  MEMORY_MAINTENANCE_JOB_GRAPH_REBUILD,
+  MEMORY_MAINTENANCE_JOB_MORNING_BRIEF,
+  MEMORY_MAINTENANCE_JOB_NIGHT_WORK_ROI,
+} from "../memory-lifecycle/maintenance-job-ids.js";
+import {
+  generateUnifiedMorningBrief,
+  type MemoryMorningBriefResult,
+} from "../memory-lifecycle/morning-brief.js";
+import {
+  evaluateNightWorkRoi,
+  type MemoryNightWorkRoiResult,
+} from "../memory-lifecycle/night-roi.js";
+import {
+  runRegisteredMemoryMaintenanceJobById,
+  type MemoryMaintenanceExecutionResult,
+} from "../memory-lifecycle/orchestrator.js";
+import { CURATED_TARGETS } from "../memory-lifecycle/policy-state.js";
 import { type RuntimeEnv, writeRuntimeJson } from "../runtime.js";
 import { hasInterSessionUserProvenance } from "../sessions/input-provenance.js";
 import { stripEnvelope } from "../shared/chat-envelope.js";
@@ -51,6 +102,64 @@ type StewardMaintainOptions = {
   apply?: boolean;
 };
 
+type StewardEvaluateMemoryOptions = {
+  json?: boolean;
+  workspace?: string;
+  agent?: string;
+  lookbackDays?: string;
+  apply?: boolean;
+};
+
+type StewardAdjustMemoryPolicyOptions = {
+  json?: boolean;
+  workspace?: string;
+  agent?: string;
+  apply?: boolean;
+};
+
+type StewardDigestOptions = {
+  json?: boolean;
+  workspace?: string;
+  agent?: string;
+  apply?: boolean;
+};
+
+type StewardMorningBriefOptions = {
+  json?: boolean;
+  workspace?: string;
+  agent?: string;
+  apply?: boolean;
+};
+
+type StewardArchiveMemoryOptions = {
+  json?: boolean;
+  workspace?: string;
+  agent?: string;
+  apply?: boolean;
+};
+
+type StewardRebuildGraphOptions = {
+  json?: boolean;
+  workspace?: string;
+  agent?: string;
+  apply?: boolean;
+};
+
+type StewardFreshnessOptions = {
+  json?: boolean;
+  workspace?: string;
+  agent?: string;
+  apply?: boolean;
+};
+
+type StewardNightRoiOptions = {
+  json?: boolean;
+  workspace?: string;
+  agent?: string;
+  lookbackDays?: string;
+  apply?: boolean;
+};
+
 type StewardIncubateSkillsOptions = {
   json?: boolean;
   workspace?: string;
@@ -77,6 +186,7 @@ type StewardCycleOptions = {
   active?: string;
   recent?: string;
   curateLimit?: string;
+  evaluateLookbackDays?: string;
   incubateLimit?: string;
   promoteLimit?: string;
   minCandidates?: string;
@@ -247,6 +357,15 @@ type StewardCycleResult = {
   ingest: StewardIngestResult | null;
   curate: StewardCurateResult | null;
   maintain: StewardMaintainResult | null;
+  promoteMemory: CuratedPromotionResult | null;
+  archiveMemory: MemoryArchiveRollupResult | null;
+  graphRebuild: MemoryGraphRebuildResult | null;
+  digest: MemoryDailyDigestResult | null;
+  morningBrief: MemoryMorningBriefResult | null;
+  evaluateMemory: MemoryEvolutionEvaluationResult | null;
+  adjustMemoryPolicy: AdjustUnifiedMemoryPolicyResult | null;
+  freshness: MemoryFreshnessReport | null;
+  nightRoi: MemoryNightWorkRoiResult | null;
   incubateSkills: StewardIncubateSkillsResult | null;
   promoteSkills: StewardPromoteSkillsResult | null;
 };
@@ -297,6 +416,280 @@ type ParsedStewardTopicNote = {
   relatedPaths: string[];
 };
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
+}
+
+function isMemoryEvolutionEvaluationResult(
+  value: unknown,
+): value is MemoryEvolutionEvaluationResult {
+  if (!isRecord(value)) {
+    return false;
+  }
+  return (
+    typeof value.generatedAt === "string" &&
+    typeof value.workspaceDir === "string" &&
+    typeof value.snapshotPath === "string" &&
+    Array.isArray(value.ledgerPaths) &&
+    isRecord(value.totals) &&
+    Array.isArray(value.scopeStats) &&
+    Array.isArray(value.curatedTargets) &&
+    Array.isArray(value.recommendations)
+  );
+}
+
+function isAdjustUnifiedMemoryPolicyResult(
+  value: unknown,
+): value is AdjustUnifiedMemoryPolicyResult {
+  if (!isRecord(value)) {
+    return false;
+  }
+  return (
+    typeof value.generatedAt === "string" &&
+    typeof value.workspaceDir === "string" &&
+    typeof value.policyPath === "string" &&
+    Array.isArray(value.ledgerPaths) &&
+    Array.isArray(value.appliedActions) &&
+    Array.isArray(value.skippedRecommendationIds) &&
+    isRecord(value.policy)
+  );
+}
+
+function isMemoryDailyDigestResult(value: unknown): value is MemoryDailyDigestResult {
+  return (
+    isRecord(value) &&
+    typeof value.generatedAt === "string" &&
+    typeof value.workspaceDir === "string" &&
+    typeof value.digestPath === "string" &&
+    Array.isArray(value.artifactPaths) &&
+    Array.isArray(value.ledgerPaths) &&
+    Array.isArray(value.highlights) &&
+    isRecord(value.sectionCounts)
+  );
+}
+
+function isMemoryMorningBriefResult(value: unknown): value is MemoryMorningBriefResult {
+  return (
+    isRecord(value) &&
+    typeof value.generatedAt === "string" &&
+    typeof value.workspaceDir === "string" &&
+    typeof value.briefPath === "string" &&
+    Array.isArray(value.artifactPaths) &&
+    Array.isArray(value.ledgerPaths) &&
+    isRecord(value.summary) &&
+    Array.isArray(value.digestHighlights) &&
+    Array.isArray(value.topPriorities) &&
+    Array.isArray(value.attentionItems) &&
+    Array.isArray(value.todayReminders) &&
+    Array.isArray(value.projectWatchlist) &&
+    Array.isArray(value.recommendations)
+  );
+}
+
+function isMemoryArchiveRollupResult(value: unknown): value is MemoryArchiveRollupResult {
+  return (
+    isRecord(value) &&
+    typeof value.generatedAt === "string" &&
+    typeof value.workspaceDir === "string" &&
+    typeof value.retainDailyDays === "number" &&
+    typeof value.archivedDailyNotes === "number" &&
+    Array.isArray(value.archivePaths) &&
+    Array.isArray(value.artifactPaths) &&
+    Array.isArray(value.ledgerPaths) &&
+    Array.isArray(value.monthlyRollups) &&
+    Array.isArray(value.yearlyRollups)
+  );
+}
+
+function isMemoryFreshnessReport(value: unknown): value is MemoryFreshnessReport {
+  return (
+    isRecord(value) &&
+    typeof value.generatedAt === "string" &&
+    typeof value.workspaceDir === "string" &&
+    Array.isArray(value.artifactPaths) &&
+    Array.isArray(value.ledgerPaths) &&
+    Array.isArray(value.planes) &&
+    Array.isArray(value.jobs) &&
+    Array.isArray(value.projects)
+  );
+}
+
+function isMemoryGraphRebuildResult(value: unknown): value is MemoryGraphRebuildResult {
+  return (
+    isRecord(value) &&
+    typeof value.generatedAt === "string" &&
+    typeof value.workspaceDir === "string" &&
+    typeof value.schemaPath === "string" &&
+    typeof value.materializedPath === "string" &&
+    typeof value.snapshotPath === "string" &&
+    Array.isArray(value.artifactPaths) &&
+    Array.isArray(value.ledgerPaths) &&
+    isRecord(value.totals) &&
+    Array.isArray(value.entityKinds) &&
+    Array.isArray(value.relationKinds) &&
+    Array.isArray(value.sourceTypes)
+  );
+}
+
+function isMemoryNightWorkRoiResult(value: unknown): value is MemoryNightWorkRoiResult {
+  return (
+    isRecord(value) &&
+    typeof value.generatedAt === "string" &&
+    typeof value.workspaceDir === "string" &&
+    typeof value.lookbackDays === "number" &&
+    typeof value.lookbackStartAt === "string" &&
+    Array.isArray(value.artifactPaths) &&
+    Array.isArray(value.ledgerPaths) &&
+    isRecord(value.totals) &&
+    Array.isArray(value.jobStats) &&
+    Array.isArray(value.recommendations)
+  );
+}
+
+function extractMaintenanceJobPayload<T>(
+  results: MemoryMaintenanceExecutionResult[],
+  predicate: (value: unknown) => value is T,
+): T | null {
+  for (const result of results) {
+    if (!result.ok || !isRecord(result.result?.metadata)) {
+      continue;
+    }
+    const payload = result.result.metadata.result;
+    if (predicate(payload)) {
+      return payload;
+    }
+  }
+  return null;
+}
+
+async function runEvaluateMemoryMaintenanceJob(params: {
+  cfg: ReturnType<typeof loadConfig>;
+  agentId: string;
+  workspaceDir: string;
+  lookbackDays?: number;
+}): Promise<MemoryEvolutionEvaluationResult | null> {
+  const results = await runRegisteredMemoryMaintenanceJobById({
+    jobId: MEMORY_MAINTENANCE_JOB_EVALUATE_MEMORY,
+    cfg: params.cfg,
+    agentId: params.agentId,
+    workspaceDir: params.workspaceDir,
+    reason: "steward-evaluate-memory",
+    metadata: {
+      lookbackDays: params.lookbackDays,
+    },
+  });
+  return extractMaintenanceJobPayload(results, isMemoryEvolutionEvaluationResult);
+}
+
+async function runDailyDigestMaintenanceJob(params: {
+  cfg: ReturnType<typeof loadConfig>;
+  agentId: string;
+  workspaceDir: string;
+}): Promise<MemoryDailyDigestResult | null> {
+  const results = await runRegisteredMemoryMaintenanceJobById({
+    jobId: MEMORY_MAINTENANCE_JOB_DAILY_DIGEST,
+    cfg: params.cfg,
+    agentId: params.agentId,
+    workspaceDir: params.workspaceDir,
+    reason: "steward-daily-digest",
+  });
+  return extractMaintenanceJobPayload(results, isMemoryDailyDigestResult);
+}
+
+async function runMorningBriefMaintenanceJob(params: {
+  cfg: ReturnType<typeof loadConfig>;
+  agentId: string;
+  workspaceDir: string;
+}): Promise<MemoryMorningBriefResult | null> {
+  const results = await runRegisteredMemoryMaintenanceJobById({
+    jobId: MEMORY_MAINTENANCE_JOB_MORNING_BRIEF,
+    cfg: params.cfg,
+    agentId: params.agentId,
+    workspaceDir: params.workspaceDir,
+    reason: "steward-morning-brief",
+  });
+  return extractMaintenanceJobPayload(results, isMemoryMorningBriefResult);
+}
+
+async function runArchiveRollupMaintenanceJob(params: {
+  cfg: ReturnType<typeof loadConfig>;
+  agentId: string;
+  workspaceDir: string;
+}): Promise<MemoryArchiveRollupResult | null> {
+  const results = await runRegisteredMemoryMaintenanceJobById({
+    jobId: MEMORY_MAINTENANCE_JOB_ARCHIVE_ROLLUP,
+    cfg: params.cfg,
+    agentId: params.agentId,
+    workspaceDir: params.workspaceDir,
+    reason: "steward-archive-rollup",
+  });
+  return extractMaintenanceJobPayload(results, isMemoryArchiveRollupResult);
+}
+
+async function runAdjustMemoryPolicyMaintenanceJob(params: {
+  cfg: ReturnType<typeof loadConfig>;
+  agentId: string;
+  workspaceDir: string;
+}): Promise<AdjustUnifiedMemoryPolicyResult | null> {
+  const results = await runRegisteredMemoryMaintenanceJobById({
+    jobId: MEMORY_MAINTENANCE_JOB_ADJUST_MEMORY_POLICY,
+    cfg: params.cfg,
+    agentId: params.agentId,
+    workspaceDir: params.workspaceDir,
+    reason: "steward-adjust-memory-policy",
+  });
+  return extractMaintenanceJobPayload(results, isAdjustUnifiedMemoryPolicyResult);
+}
+
+async function runFreshnessHeartbeatMaintenanceJob(params: {
+  cfg: ReturnType<typeof loadConfig>;
+  agentId: string;
+  workspaceDir: string;
+}): Promise<MemoryFreshnessReport | null> {
+  const results = await runRegisteredMemoryMaintenanceJobById({
+    jobId: MEMORY_MAINTENANCE_JOB_FRESHNESS_HEARTBEAT,
+    cfg: params.cfg,
+    agentId: params.agentId,
+    workspaceDir: params.workspaceDir,
+    reason: "steward-freshness-heartbeat",
+  });
+  return extractMaintenanceJobPayload(results, isMemoryFreshnessReport);
+}
+
+async function runGraphRebuildMaintenanceJob(params: {
+  cfg: ReturnType<typeof loadConfig>;
+  agentId: string;
+  workspaceDir: string;
+}): Promise<MemoryGraphRebuildResult | null> {
+  const results = await runRegisteredMemoryMaintenanceJobById({
+    jobId: MEMORY_MAINTENANCE_JOB_GRAPH_REBUILD,
+    cfg: params.cfg,
+    agentId: params.agentId,
+    workspaceDir: params.workspaceDir,
+    reason: "steward-graph-rebuild",
+  });
+  return extractMaintenanceJobPayload(results, isMemoryGraphRebuildResult);
+}
+
+async function runNightWorkRoiMaintenanceJob(params: {
+  cfg: ReturnType<typeof loadConfig>;
+  agentId: string;
+  workspaceDir: string;
+  lookbackDays?: number;
+}): Promise<MemoryNightWorkRoiResult | null> {
+  const results = await runRegisteredMemoryMaintenanceJobById({
+    jobId: MEMORY_MAINTENANCE_JOB_NIGHT_WORK_ROI,
+    cfg: params.cfg,
+    agentId: params.agentId,
+    workspaceDir: params.workspaceDir,
+    reason: "steward-night-work-roi",
+    metadata: {
+      lookbackDays: params.lookbackDays,
+    },
+  });
+  return extractMaintenanceJobPayload(results, isMemoryNightWorkRoiResult);
+}
+
 const DEFAULT_RECENT_LIMIT = 5;
 const DEFAULT_CURATE_LIMIT = 20;
 const DEFAULT_INCUBATE_LIMIT = 50;
@@ -316,6 +709,7 @@ const MAX_CURATED_EVIDENCE_ITEMS = 12;
 const MAX_MAINTAIN_INLINE_EVIDENCE_ITEMS = 8;
 const MAX_TEXT_CHARS = 220;
 const STEWARD_MEMORY_ROOT_FILE = "MEMORY.md";
+const STEWARD_CURATED_TARGET_FILES = [...CURATED_TARGETS];
 const STEWARD_LEDGER_PREFIX = "memory/steward/runs/";
 const STEWARD_INBOX_PREFIX = "memory/inbox/";
 const STEWARD_SKILL_PREFIX = "skills/_candidates/";
@@ -2242,6 +2636,94 @@ function sanitizeDryRunMaintainResult(
   };
 }
 
+function sanitizeDryRunEvaluateMemoryResult(
+  result: MemoryEvolutionEvaluationResult,
+  workspaceDir: string,
+): MemoryEvolutionEvaluationResult {
+  return {
+    ...result,
+    workspaceDir,
+    ledgerPaths: [],
+  };
+}
+
+function sanitizeDryRunAdjustMemoryPolicyResult(
+  result: AdjustUnifiedMemoryPolicyResult,
+  workspaceDir: string,
+): AdjustUnifiedMemoryPolicyResult {
+  return {
+    ...result,
+    workspaceDir,
+    ledgerPaths: [],
+  };
+}
+
+function sanitizeDryRunDigestResult(
+  result: MemoryDailyDigestResult,
+  workspaceDir: string,
+): MemoryDailyDigestResult {
+  return {
+    ...result,
+    workspaceDir,
+    ledgerPaths: [],
+  };
+}
+
+function sanitizeDryRunMorningBriefResult(
+  result: MemoryMorningBriefResult,
+  workspaceDir: string,
+): MemoryMorningBriefResult {
+  return {
+    ...result,
+    workspaceDir,
+    ledgerPaths: [],
+  };
+}
+
+function sanitizeDryRunArchiveResult(
+  result: MemoryArchiveRollupResult,
+  workspaceDir: string,
+): MemoryArchiveRollupResult {
+  return {
+    ...result,
+    workspaceDir,
+    ledgerPaths: [],
+  };
+}
+
+function sanitizeDryRunFreshnessResult(
+  result: MemoryFreshnessReport,
+  workspaceDir: string,
+): MemoryFreshnessReport {
+  return {
+    ...result,
+    workspaceDir,
+    ledgerPaths: [],
+  };
+}
+
+function sanitizeDryRunGraphRebuildResult(
+  result: MemoryGraphRebuildResult,
+  workspaceDir: string,
+): MemoryGraphRebuildResult {
+  return {
+    ...result,
+    workspaceDir,
+    ledgerPaths: [],
+  };
+}
+
+function sanitizeDryRunNightRoiResult(
+  result: MemoryNightWorkRoiResult,
+  workspaceDir: string,
+): MemoryNightWorkRoiResult {
+  return {
+    ...result,
+    workspaceDir,
+    ledgerPaths: [],
+  };
+}
+
 function sanitizeDryRunIncubateSkillsResult(
   result: StewardIncubateSkillsResult,
   workspaceDir: string,
@@ -2349,6 +2831,215 @@ function renderPromoteSkillsTextResult(
   }
 }
 
+function renderEvaluateMemoryTextResult(
+  result: MemoryEvolutionEvaluationResult,
+  runtime: RuntimeEnv,
+): void {
+  runtime.log(
+    `Knowledge steward evaluate-memory - searches ${result.totals.searches}, gets ${result.totals.gets}, recommendations ${result.recommendations.length}`,
+  );
+  runtime.log(`Snapshot: ${result.snapshotPath}`);
+  if (result.ledgerPaths.length > 0) {
+    runtime.log(`Ledgers updated: ${result.ledgerPaths.length}`);
+    for (const ledgerPath of result.ledgerPaths) {
+      runtime.log(`- ${ledgerPath}`);
+    }
+  }
+  if (result.recommendations.length === 0) {
+    runtime.log("No policy adjustments were suggested.");
+    return;
+  }
+  runtime.log("Recommendations:");
+  for (const recommendation of result.recommendations) {
+    runtime.log(
+      `- ${recommendation.severity.toUpperCase()} ${recommendation.category}: ${recommendation.summary}`,
+    );
+  }
+}
+
+function renderAdjustMemoryPolicyTextResult(
+  result: AdjustUnifiedMemoryPolicyResult,
+  runtime: RuntimeEnv,
+): void {
+  runtime.log(
+    `Knowledge steward adjust-memory-policy - recommendations ${result.recommendationCount}, actions ${result.appliedActions.length}, changed ${result.changed ? "yes" : "no"}`,
+  );
+  runtime.log(`Policy: ${result.policyPath}`);
+  if (result.sourceCreatedAt) {
+    runtime.log(`Source evaluation: ${result.sourceCreatedAt}`);
+  }
+  if (result.alreadyApplied) {
+    runtime.log("Latest evaluation recommendations were already applied.");
+  }
+  if (result.ledgerPaths.length > 0) {
+    runtime.log(`Ledgers updated: ${result.ledgerPaths.length}`);
+    for (const ledgerPath of result.ledgerPaths) {
+      runtime.log(`- ${ledgerPath}`);
+    }
+  }
+  if (result.appliedActions.length === 0) {
+    runtime.log("No policy actions were applied.");
+    return;
+  }
+  runtime.log("Applied actions:");
+  for (const action of result.appliedActions) {
+    runtime.log(`- ${action.path}: ${String(action.previousValue)} -> ${String(action.nextValue)}`);
+  }
+}
+
+function renderDigestTextResult(result: MemoryDailyDigestResult, runtime: RuntimeEnv): void {
+  runtime.log(
+    `Knowledge steward daily-digest - highlights ${result.highlights.length}, narrative ${result.sectionCounts.narrativeHighlights}, meetings ${result.sectionCounts.meetingActionItems}, projects ${result.sectionCounts.projectHighlights}`,
+  );
+  runtime.log(`Digest: ${result.digestPath}`);
+  if (result.artifactPaths.length > 0) {
+    runtime.log("Artifacts updated:");
+    for (const artifactPath of result.artifactPaths) {
+      runtime.log(`- ${artifactPath}`);
+    }
+  }
+  if (result.ledgerPaths.length > 0) {
+    runtime.log("Ledgers updated:");
+    for (const ledgerPath of result.ledgerPaths) {
+      runtime.log(`- ${ledgerPath}`);
+    }
+  }
+  if (result.highlights.length > 0) {
+    runtime.log("Highlights:");
+    for (const highlight of result.highlights) {
+      runtime.log(`- ${highlight}`);
+    }
+  }
+}
+
+function renderMorningBriefTextResult(result: MemoryMorningBriefResult, runtime: RuntimeEnv): void {
+  runtime.log(
+    `Knowledge steward morning-brief - priorities ${result.summary.topPriorities}, attention ${result.summary.attentionItems}, due today ${result.summary.dueTodayActionItems}`,
+  );
+  runtime.log(`Brief: ${result.briefPath}`);
+  if (result.artifactPaths.length > 0) {
+    runtime.log("Artifacts updated:");
+    for (const artifactPath of result.artifactPaths) {
+      runtime.log(`- ${artifactPath}`);
+    }
+  }
+  if (result.ledgerPaths.length > 0) {
+    runtime.log("Ledgers updated:");
+    for (const ledgerPath of result.ledgerPaths) {
+      runtime.log(`- ${ledgerPath}`);
+    }
+  }
+  if (result.topPriorities.length > 0) {
+    runtime.log("Top priorities:");
+    for (const entry of result.topPriorities) {
+      runtime.log(`- ${entry.title}`);
+    }
+  }
+}
+
+function renderArchiveTextResult(result: MemoryArchiveRollupResult, runtime: RuntimeEnv): void {
+  runtime.log(
+    `Knowledge steward archive-memory - archived notes ${result.archivedDailyNotes}, monthly ${result.monthlyRollups.length}, yearly ${result.yearlyRollups.length}`,
+  );
+  if (result.archivePaths.length > 0) {
+    runtime.log("Archive summaries updated:");
+    for (const archivePath of result.archivePaths) {
+      runtime.log(`- ${archivePath}`);
+    }
+  }
+  if (result.artifactPaths.length > 0) {
+    runtime.log("Artifacts updated:");
+    for (const artifactPath of result.artifactPaths) {
+      runtime.log(`- ${artifactPath}`);
+    }
+  }
+  if (result.ledgerPaths.length > 0) {
+    runtime.log("Ledgers updated:");
+    for (const ledgerPath of result.ledgerPaths) {
+      runtime.log(`- ${ledgerPath}`);
+    }
+  }
+}
+
+function renderFreshnessTextResult(result: MemoryFreshnessReport, runtime: RuntimeEnv): void {
+  runtime.log(
+    `Knowledge steward freshness - planes stale ${result.summary.planes.stale}, jobs stale ${result.summary.jobs.stale}, projects stale ${result.summary.projects.stale}`,
+  );
+  if (result.artifactPaths.length > 0) {
+    runtime.log("Artifacts updated:");
+    for (const artifactPath of result.artifactPaths) {
+      runtime.log(`- ${artifactPath}`);
+    }
+  }
+  if (result.ledgerPaths.length > 0) {
+    runtime.log("Ledgers updated:");
+    for (const ledgerPath of result.ledgerPaths) {
+      runtime.log(`- ${ledgerPath}`);
+    }
+  }
+  const stalePlanes = result.planes.filter((plane) => plane.state === "stale");
+  if (stalePlanes.length > 0) {
+    runtime.log("Stale planes:");
+    for (const plane of stalePlanes) {
+      runtime.log(
+        `- ${plane.label}: last ${plane.latestModifiedAt ?? "n/a"} (threshold ${String(plane.thresholdDays)}d)`,
+      );
+    }
+  }
+  const staleJobs = result.jobs.filter((job) => job.state === "stale" || job.state === "missing");
+  if (staleJobs.length > 0) {
+    runtime.log("Stale jobs:");
+    for (const job of staleJobs) {
+      runtime.log(
+        `- ${job.label}: ${job.state} | last ${job.latestModifiedAt ?? "n/a"} | threshold ${String(job.thresholdDays)}d`,
+      );
+    }
+  }
+}
+
+function renderGraphRebuildTextResult(result: MemoryGraphRebuildResult, runtime: RuntimeEnv): void {
+  runtime.log(
+    `Knowledge steward rebuild-graph - entities ${result.totals.entityCount}, relations ${result.totals.relationCount}, materialized ${result.materializedPath}`,
+  );
+  runtime.log(`Snapshot: ${result.snapshotPath}`);
+  if (result.artifactPaths.length > 0) {
+    runtime.log("Artifacts updated:");
+    for (const artifactPath of result.artifactPaths) {
+      runtime.log(`- ${artifactPath}`);
+    }
+  }
+  if (result.ledgerPaths.length > 0) {
+    runtime.log("Ledgers updated:");
+    for (const ledgerPath of result.ledgerPaths) {
+      runtime.log(`- ${ledgerPath}`);
+    }
+  }
+}
+
+function renderNightRoiTextResult(result: MemoryNightWorkRoiResult, runtime: RuntimeEnv): void {
+  runtime.log(
+    `Knowledge steward night-roi - productive ${result.totals.productiveRuns}/${result.totals.runCount}, ratio ${Math.round(result.totals.productivityRatio * 100)}%`,
+  );
+  if (result.artifactPaths.length > 0) {
+    runtime.log("Artifacts updated:");
+    for (const artifactPath of result.artifactPaths) {
+      runtime.log(`- ${artifactPath}`);
+    }
+  }
+  if (result.ledgerPaths.length > 0) {
+    runtime.log("Ledgers updated:");
+    for (const ledgerPath of result.ledgerPaths) {
+      runtime.log(`- ${ledgerPath}`);
+    }
+  }
+  if (result.recommendations.length > 0) {
+    runtime.log("Recommendations:");
+    for (const recommendation of result.recommendations) {
+      runtime.log(`- ${recommendation}`);
+    }
+  }
+}
+
 function renderCycleTextResult(result: StewardCycleResult, runtime: RuntimeEnv): void {
   runtime.log(`Knowledge steward cycle (${result.mode})`);
   if (result.workspaceDir) {
@@ -2367,6 +3058,51 @@ function renderCycleTextResult(result: StewardCycleResult, runtime: RuntimeEnv):
   if (result.maintain) {
     runtime.log(
       `Maintain: split ${result.maintain.splitTopics}, deleted ${result.maintain.deletedPaths.length}, index ${result.maintain.memoryIndexUpdated ? "updated" : "unchanged"}`,
+    );
+  }
+  if (result.promoteMemory) {
+    runtime.log(
+      `Promote memory: promoted ${result.promoteMemory.promotedCount}, pending approval ${result.promoteMemory.pendingApprovalCount}, skipped ${result.promoteMemory.skippedCount}`,
+    );
+  }
+  if (result.archiveMemory) {
+    runtime.log(
+      `Archive memory: archived notes ${result.archiveMemory.archivedDailyNotes}, monthly ${result.archiveMemory.monthlyRollups.length}, yearly ${result.archiveMemory.yearlyRollups.length}`,
+    );
+  }
+  if (result.graphRebuild) {
+    runtime.log(
+      `Graph rebuild: entities ${result.graphRebuild.totals.entityCount}, relations ${result.graphRebuild.totals.relationCount}, snapshot ${result.graphRebuild.snapshotPath}`,
+    );
+  }
+  if (result.digest) {
+    runtime.log(
+      `Daily digest: highlights ${result.digest.highlights.length}, path ${result.digest.digestPath}`,
+    );
+  }
+  if (result.morningBrief) {
+    runtime.log(
+      `Morning brief: priorities ${result.morningBrief.summary.topPriorities}, attention ${result.morningBrief.summary.attentionItems}, path ${result.morningBrief.briefPath}`,
+    );
+  }
+  if (result.evaluateMemory) {
+    runtime.log(
+      `Evaluate memory: recommendations ${result.evaluateMemory.recommendations.length}, searches ${result.evaluateMemory.totals.searches}, gets ${result.evaluateMemory.totals.gets}`,
+    );
+  }
+  if (result.adjustMemoryPolicy) {
+    runtime.log(
+      `Adjust policy: actions ${result.adjustMemoryPolicy.appliedActions.length}, changed ${result.adjustMemoryPolicy.changed ? "yes" : "no"}`,
+    );
+  }
+  if (result.freshness) {
+    runtime.log(
+      `Freshness: planes stale ${result.freshness.summary.planes.stale}, jobs stale ${result.freshness.summary.jobs.stale}, projects stale ${result.freshness.summary.projects.stale}`,
+    );
+  }
+  if (result.nightRoi) {
+    runtime.log(
+      `Night ROI: productive ${result.nightRoi.totals.productiveRuns}/${result.nightRoi.totals.runCount}, ratio ${Math.round(result.nightRoi.totals.productivityRatio * 100)}%`,
     );
   }
   if (result.incubateSkills) {
@@ -2591,6 +3327,423 @@ export async function stewardMaintainCommand(
     return;
   }
   renderMaintainTextResult(result, runtime);
+}
+
+export async function stewardEvaluateMemoryCommand(
+  opts: StewardEvaluateMemoryOptions,
+  runtime: RuntimeEnv,
+): Promise<void> {
+  const cfg = loadConfig();
+  const lookbackDays = parsePositiveIntOption(opts.lookbackDays, runtime, "--lookback-days");
+  if (lookbackDays === null) {
+    return;
+  }
+
+  const agentId = opts.agent?.trim() || resolveDefaultAgentId(cfg);
+  const workspaceDir = resolveStewardWorkspaceDir({
+    cfg,
+    agentId,
+    workspace: opts.workspace,
+  });
+
+  let previewRoot: string | null = null;
+  let runWorkspaceDir = workspaceDir;
+  if (opts.apply !== true) {
+    previewRoot = fs.mkdtempSync(path.join(fs.realpathSync("/tmp"), "openclaw-steward-evaluate-"));
+    runWorkspaceDir = path.join(previewRoot, "workspace");
+    fs.mkdirSync(runWorkspaceDir, { recursive: true });
+    copyPathIfExists(path.join(workspaceDir, "memory"), path.join(runWorkspaceDir, "memory"));
+  }
+
+  try {
+    const raw =
+      (await runEvaluateMemoryMaintenanceJob({
+        cfg,
+        agentId,
+        workspaceDir: runWorkspaceDir,
+        lookbackDays: lookbackDays ?? undefined,
+      })) ??
+      (await evaluateUnifiedMemoryEvolution({
+        workspaceDir: runWorkspaceDir,
+        lookbackDays: lookbackDays ?? undefined,
+      }));
+    const result =
+      opts.apply === true ? raw : sanitizeDryRunEvaluateMemoryResult(raw, workspaceDir);
+
+    if (opts.json) {
+      writeRuntimeJson(runtime, result);
+      return;
+    }
+    renderEvaluateMemoryTextResult(result, runtime);
+  } finally {
+    if (previewRoot) {
+      fs.rmSync(previewRoot, { recursive: true, force: true });
+    }
+  }
+}
+
+export async function stewardAdjustMemoryPolicyCommand(
+  opts: StewardAdjustMemoryPolicyOptions,
+  runtime: RuntimeEnv,
+): Promise<void> {
+  const cfg = loadConfig();
+  const agentId = opts.agent?.trim() || resolveDefaultAgentId(cfg);
+  const workspaceDir = resolveStewardWorkspaceDir({
+    cfg,
+    agentId,
+    workspace: opts.workspace,
+  });
+
+  let previewRoot: string | null = null;
+  let runWorkspaceDir = workspaceDir;
+  if (opts.apply !== true) {
+    previewRoot = fs.mkdtempSync(
+      path.join(fs.realpathSync("/tmp"), "openclaw-steward-adjust-policy-"),
+    );
+    runWorkspaceDir = path.join(previewRoot, "workspace");
+    fs.mkdirSync(runWorkspaceDir, { recursive: true });
+    copyPathIfExists(path.join(workspaceDir, "memory"), path.join(runWorkspaceDir, "memory"));
+  }
+
+  try {
+    const raw =
+      (await runAdjustMemoryPolicyMaintenanceJob({
+        cfg,
+        agentId,
+        workspaceDir: runWorkspaceDir,
+      })) ??
+      (await adjustUnifiedMemoryPolicy({
+        workspaceDir: runWorkspaceDir,
+      }));
+    const result =
+      opts.apply === true ? raw : sanitizeDryRunAdjustMemoryPolicyResult(raw, workspaceDir);
+
+    if (opts.json) {
+      writeRuntimeJson(runtime, result);
+      return;
+    }
+    renderAdjustMemoryPolicyTextResult(result, runtime);
+  } finally {
+    if (previewRoot) {
+      fs.rmSync(previewRoot, { recursive: true, force: true });
+    }
+  }
+}
+
+export async function stewardDigestCommand(
+  opts: StewardDigestOptions,
+  runtime: RuntimeEnv,
+): Promise<void> {
+  const cfg = loadConfig();
+  const agentId = opts.agent?.trim() || resolveDefaultAgentId(cfg);
+  const workspaceDir = resolveStewardWorkspaceDir({
+    cfg,
+    agentId,
+    workspace: opts.workspace,
+  });
+
+  let previewRoot: string | null = null;
+  let runWorkspaceDir = workspaceDir;
+  if (opts.apply !== true) {
+    previewRoot = fs.mkdtempSync(path.join(fs.realpathSync("/tmp"), "openclaw-steward-digest-"));
+    runWorkspaceDir = path.join(previewRoot, "workspace");
+    fs.mkdirSync(runWorkspaceDir, { recursive: true });
+    copyPathIfExists(path.join(workspaceDir, "memory"), path.join(runWorkspaceDir, "memory"));
+    for (const curatedTarget of STEWARD_CURATED_TARGET_FILES) {
+      copyPathIfExists(
+        path.join(workspaceDir, curatedTarget),
+        path.join(runWorkspaceDir, curatedTarget),
+      );
+    }
+    copyPathIfExists(
+      path.join(workspaceDir, ".learnings"),
+      path.join(runWorkspaceDir, ".learnings"),
+    );
+  }
+
+  try {
+    const raw =
+      (await runDailyDigestMaintenanceJob({
+        cfg,
+        agentId,
+        workspaceDir: runWorkspaceDir,
+      })) ??
+      (await generateUnifiedDailyDigest({
+        workspaceDir: runWorkspaceDir,
+      }));
+    const result = opts.apply === true ? raw : sanitizeDryRunDigestResult(raw, workspaceDir);
+
+    if (opts.json) {
+      writeRuntimeJson(runtime, result);
+      return;
+    }
+    renderDigestTextResult(result, runtime);
+  } finally {
+    if (previewRoot) {
+      fs.rmSync(previewRoot, { recursive: true, force: true });
+    }
+  }
+}
+
+export async function stewardMorningBriefCommand(
+  opts: StewardMorningBriefOptions,
+  runtime: RuntimeEnv,
+): Promise<void> {
+  const cfg = loadConfig();
+  const agentId = opts.agent?.trim() || resolveDefaultAgentId(cfg);
+  const workspaceDir = resolveStewardWorkspaceDir({
+    cfg,
+    agentId,
+    workspace: opts.workspace,
+  });
+
+  let previewRoot: string | null = null;
+  let runWorkspaceDir = workspaceDir;
+  if (opts.apply !== true) {
+    previewRoot = fs.mkdtempSync(
+      path.join(fs.realpathSync("/tmp"), "openclaw-steward-morning-brief-"),
+    );
+    runWorkspaceDir = path.join(previewRoot, "workspace");
+    fs.mkdirSync(runWorkspaceDir, { recursive: true });
+    copyPathIfExists(path.join(workspaceDir, "memory"), path.join(runWorkspaceDir, "memory"));
+    for (const curatedTarget of STEWARD_CURATED_TARGET_FILES) {
+      copyPathIfExists(
+        path.join(workspaceDir, curatedTarget),
+        path.join(runWorkspaceDir, curatedTarget),
+      );
+    }
+    copyPathIfExists(
+      path.join(workspaceDir, ".learnings"),
+      path.join(runWorkspaceDir, ".learnings"),
+    );
+  }
+
+  try {
+    const raw =
+      (await runMorningBriefMaintenanceJob({
+        cfg,
+        agentId,
+        workspaceDir: runWorkspaceDir,
+      })) ??
+      (await generateUnifiedMorningBrief({
+        workspaceDir: runWorkspaceDir,
+      }));
+    const result = opts.apply === true ? raw : sanitizeDryRunMorningBriefResult(raw, workspaceDir);
+
+    if (opts.json) {
+      writeRuntimeJson(runtime, result);
+      return;
+    }
+    renderMorningBriefTextResult(result, runtime);
+  } finally {
+    if (previewRoot) {
+      fs.rmSync(previewRoot, { recursive: true, force: true });
+    }
+  }
+}
+
+export async function stewardArchiveMemoryCommand(
+  opts: StewardArchiveMemoryOptions,
+  runtime: RuntimeEnv,
+): Promise<void> {
+  const cfg = loadConfig();
+  const agentId = opts.agent?.trim() || resolveDefaultAgentId(cfg);
+  const workspaceDir = resolveStewardWorkspaceDir({
+    cfg,
+    agentId,
+    workspace: opts.workspace,
+  });
+
+  let previewRoot: string | null = null;
+  let runWorkspaceDir = workspaceDir;
+  if (opts.apply !== true) {
+    previewRoot = fs.mkdtempSync(path.join(fs.realpathSync("/tmp"), "openclaw-steward-archive-"));
+    runWorkspaceDir = path.join(previewRoot, "workspace");
+    fs.mkdirSync(runWorkspaceDir, { recursive: true });
+    copyPathIfExists(path.join(workspaceDir, "memory"), path.join(runWorkspaceDir, "memory"));
+  }
+
+  try {
+    const raw =
+      (await runArchiveRollupMaintenanceJob({
+        cfg,
+        agentId,
+        workspaceDir: runWorkspaceDir,
+      })) ??
+      (await generateUnifiedArchiveRollups({
+        workspaceDir: runWorkspaceDir,
+      }));
+    const result = opts.apply === true ? raw : sanitizeDryRunArchiveResult(raw, workspaceDir);
+
+    if (opts.json) {
+      writeRuntimeJson(runtime, result);
+      return;
+    }
+    renderArchiveTextResult(result, runtime);
+  } finally {
+    if (previewRoot) {
+      fs.rmSync(previewRoot, { recursive: true, force: true });
+    }
+  }
+}
+
+export async function stewardRebuildGraphCommand(
+  opts: StewardRebuildGraphOptions,
+  runtime: RuntimeEnv,
+): Promise<void> {
+  const cfg = loadConfig();
+  const agentId = opts.agent?.trim() || resolveDefaultAgentId(cfg);
+  const workspaceDir = resolveStewardWorkspaceDir({
+    cfg,
+    agentId,
+    workspace: opts.workspace,
+  });
+
+  let previewRoot: string | null = null;
+  let runWorkspaceDir = workspaceDir;
+  if (opts.apply !== true) {
+    previewRoot = fs.mkdtempSync(
+      path.join(fs.realpathSync("/tmp"), "openclaw-steward-graph-rebuild-"),
+    );
+    runWorkspaceDir = path.join(previewRoot, "workspace");
+    fs.mkdirSync(runWorkspaceDir, { recursive: true });
+    copyPathIfExists(path.join(workspaceDir, "memory"), path.join(runWorkspaceDir, "memory"));
+    copyPathIfExists(
+      path.join(workspaceDir, ".learnings"),
+      path.join(runWorkspaceDir, ".learnings"),
+    );
+    for (const curatedTarget of STEWARD_CURATED_TARGET_FILES) {
+      copyPathIfExists(
+        path.join(workspaceDir, curatedTarget),
+        path.join(runWorkspaceDir, curatedTarget),
+      );
+    }
+  }
+
+  try {
+    const raw =
+      (await runGraphRebuildMaintenanceJob({
+        cfg,
+        agentId,
+        workspaceDir: runWorkspaceDir,
+      })) ??
+      (await rebuildStructuredMemoryGraph({
+        workspaceDir: runWorkspaceDir,
+      }));
+    const result = opts.apply === true ? raw : sanitizeDryRunGraphRebuildResult(raw, workspaceDir);
+
+    if (opts.json) {
+      writeRuntimeJson(runtime, result);
+      return;
+    }
+    renderGraphRebuildTextResult(result, runtime);
+  } finally {
+    if (previewRoot) {
+      fs.rmSync(previewRoot, { recursive: true, force: true });
+    }
+  }
+}
+
+export async function stewardFreshnessCommand(
+  opts: StewardFreshnessOptions,
+  runtime: RuntimeEnv,
+): Promise<void> {
+  const cfg = loadConfig();
+  const agentId = opts.agent?.trim() || resolveDefaultAgentId(cfg);
+  const workspaceDir = resolveStewardWorkspaceDir({
+    cfg,
+    agentId,
+    workspace: opts.workspace,
+  });
+
+  let previewRoot: string | null = null;
+  let runWorkspaceDir = workspaceDir;
+  if (opts.apply !== true) {
+    previewRoot = fs.mkdtempSync(path.join(fs.realpathSync("/tmp"), "openclaw-steward-freshness-"));
+    runWorkspaceDir = path.join(previewRoot, "workspace");
+    fs.mkdirSync(runWorkspaceDir, { recursive: true });
+    copyPathIfExists(path.join(workspaceDir, "memory"), path.join(runWorkspaceDir, "memory"));
+    for (const curatedTarget of STEWARD_CURATED_TARGET_FILES) {
+      copyPathIfExists(
+        path.join(workspaceDir, curatedTarget),
+        path.join(runWorkspaceDir, curatedTarget),
+      );
+    }
+  }
+
+  try {
+    const raw =
+      (await runFreshnessHeartbeatMaintenanceJob({
+        cfg,
+        agentId,
+        workspaceDir: runWorkspaceDir,
+      })) ??
+      (await evaluateUnifiedMemoryFreshness({
+        workspaceDir: runWorkspaceDir,
+      }));
+    const result = opts.apply === true ? raw : sanitizeDryRunFreshnessResult(raw, workspaceDir);
+
+    if (opts.json) {
+      writeRuntimeJson(runtime, result);
+      return;
+    }
+    renderFreshnessTextResult(result, runtime);
+  } finally {
+    if (previewRoot) {
+      fs.rmSync(previewRoot, { recursive: true, force: true });
+    }
+  }
+}
+
+export async function stewardNightRoiCommand(
+  opts: StewardNightRoiOptions,
+  runtime: RuntimeEnv,
+): Promise<void> {
+  const cfg = loadConfig();
+  const lookbackDays = parsePositiveIntOption(opts.lookbackDays, runtime, "--lookback-days");
+  if (lookbackDays === null) {
+    return;
+  }
+  const agentId = opts.agent?.trim() || resolveDefaultAgentId(cfg);
+  const workspaceDir = resolveStewardWorkspaceDir({
+    cfg,
+    agentId,
+    workspace: opts.workspace,
+  });
+
+  let previewRoot: string | null = null;
+  let runWorkspaceDir = workspaceDir;
+  if (opts.apply !== true) {
+    previewRoot = fs.mkdtempSync(path.join(fs.realpathSync("/tmp"), "openclaw-steward-night-roi-"));
+    runWorkspaceDir = path.join(previewRoot, "workspace");
+    fs.mkdirSync(runWorkspaceDir, { recursive: true });
+    copyPathIfExists(path.join(workspaceDir, "memory"), path.join(runWorkspaceDir, "memory"));
+  }
+
+  try {
+    const raw =
+      (await runNightWorkRoiMaintenanceJob({
+        cfg,
+        agentId,
+        workspaceDir: runWorkspaceDir,
+        lookbackDays: lookbackDays ?? undefined,
+      })) ??
+      (await evaluateNightWorkRoi({
+        workspaceDir: runWorkspaceDir,
+        lookbackDays: lookbackDays ?? undefined,
+      }));
+    const result = opts.apply === true ? raw : sanitizeDryRunNightRoiResult(raw, workspaceDir);
+
+    if (opts.json) {
+      writeRuntimeJson(runtime, result);
+      return;
+    }
+    renderNightRoiTextResult(result, runtime);
+  } finally {
+    if (previewRoot) {
+      fs.rmSync(previewRoot, { recursive: true, force: true });
+    }
+  }
 }
 
 export async function stewardIncubateSkillsCommand(
@@ -2912,7 +4065,20 @@ export async function stewardCycleCommand(
       path.join(workspaceDir, STEWARD_MEMORY_ROOT_FILE),
       path.join(runWorkspaceDir, STEWARD_MEMORY_ROOT_FILE),
     );
+    for (const curatedTarget of STEWARD_CURATED_TARGET_FILES) {
+      if (curatedTarget === STEWARD_MEMORY_ROOT_FILE) {
+        continue;
+      }
+      copyPathIfExists(
+        path.join(workspaceDir, curatedTarget),
+        path.join(runWorkspaceDir, curatedTarget),
+      );
+    }
     copyPathIfExists(path.join(workspaceDir, "memory"), path.join(runWorkspaceDir, "memory"));
+    copyPathIfExists(
+      path.join(workspaceDir, ".learnings"),
+      path.join(runWorkspaceDir, ".learnings"),
+    );
     copyPathIfExists(path.join(workspaceDir, "skills"), path.join(runWorkspaceDir, "skills"));
   }
 
@@ -2949,6 +4115,114 @@ export async function stewardCycleCommand(
         {
           workspace: runWorkspaceDir,
           agent: opts.agent,
+          apply: true,
+          json: true,
+        },
+        captureRuntime,
+      ),
+    );
+    const promoteMemoryLimit =
+      typeof opts.promoteLimit === "string" && opts.promoteLimit.trim()
+        ? Number.parseInt(opts.promoteLimit, 10)
+        : undefined;
+    const promoteMemoryRaw = await promoteEligibleCuratedMemoryCandidates({
+      workspaceDir: runWorkspaceDir,
+      limit:
+        typeof promoteMemoryLimit === "number" &&
+        Number.isFinite(promoteMemoryLimit) &&
+        promoteMemoryLimit > 0
+          ? promoteMemoryLimit
+          : undefined,
+    });
+    const archiveMemoryRaw = await captureStewardJsonResult<MemoryArchiveRollupResult>(
+      (captureRuntime) =>
+        stewardArchiveMemoryCommand(
+          {
+            workspace: runWorkspaceDir,
+            agent: opts.agent,
+            apply: true,
+            json: true,
+          },
+          captureRuntime,
+        ),
+    );
+    const graphRebuildRaw = await captureStewardJsonResult<MemoryGraphRebuildResult>(
+      (captureRuntime) =>
+        stewardRebuildGraphCommand(
+          {
+            workspace: runWorkspaceDir,
+            agent: opts.agent,
+            apply: true,
+            json: true,
+          },
+          captureRuntime,
+        ),
+    );
+    const digestRaw = await captureStewardJsonResult<MemoryDailyDigestResult>((captureRuntime) =>
+      stewardDigestCommand(
+        {
+          workspace: runWorkspaceDir,
+          agent: opts.agent,
+          apply: true,
+          json: true,
+        },
+        captureRuntime,
+      ),
+    );
+    const morningBriefRaw = await captureStewardJsonResult<MemoryMorningBriefResult>(
+      (captureRuntime) =>
+        stewardMorningBriefCommand(
+          {
+            workspace: runWorkspaceDir,
+            agent: opts.agent,
+            apply: true,
+            json: true,
+          },
+          captureRuntime,
+        ),
+    );
+    const evaluateMemoryRaw = await captureStewardJsonResult<MemoryEvolutionEvaluationResult>(
+      (captureRuntime) =>
+        stewardEvaluateMemoryCommand(
+          {
+            workspace: runWorkspaceDir,
+            agent: opts.agent,
+            lookbackDays: opts.evaluateLookbackDays,
+            apply: true,
+            json: true,
+          },
+          captureRuntime,
+        ),
+    );
+    const adjustMemoryPolicyRaw = await captureStewardJsonResult<AdjustUnifiedMemoryPolicyResult>(
+      (captureRuntime) =>
+        stewardAdjustMemoryPolicyCommand(
+          {
+            workspace: runWorkspaceDir,
+            agent: opts.agent,
+            apply: true,
+            json: true,
+          },
+          captureRuntime,
+        ),
+    );
+    const freshnessRaw = await captureStewardJsonResult<MemoryFreshnessReport>((captureRuntime) =>
+      stewardFreshnessCommand(
+        {
+          workspace: runWorkspaceDir,
+          agent: opts.agent,
+          apply: true,
+          json: true,
+        },
+        captureRuntime,
+      ),
+    );
+    const nightRoiRaw = await captureStewardJsonResult<MemoryNightWorkRoiResult>((captureRuntime) =>
+      stewardNightRoiCommand(
+        {
+          workspace: runWorkspaceDir,
+          agent: opts.agent,
+          lookbackDays: opts.evaluateLookbackDays,
           apply: true,
           json: true,
         },
@@ -2992,6 +4266,34 @@ export async function stewardCycleCommand(
       curate: opts.apply === true ? curateRaw : sanitizeDryRunCurateResult(curateRaw, workspaceDir),
       maintain:
         opts.apply === true ? maintainRaw : sanitizeDryRunMaintainResult(maintainRaw, workspaceDir),
+      promoteMemory: opts.apply === true ? promoteMemoryRaw : { ...promoteMemoryRaw, workspaceDir },
+      archiveMemory:
+        opts.apply === true
+          ? archiveMemoryRaw
+          : sanitizeDryRunArchiveResult(archiveMemoryRaw, workspaceDir),
+      graphRebuild:
+        opts.apply === true
+          ? graphRebuildRaw
+          : sanitizeDryRunGraphRebuildResult(graphRebuildRaw, workspaceDir),
+      digest: opts.apply === true ? digestRaw : sanitizeDryRunDigestResult(digestRaw, workspaceDir),
+      morningBrief:
+        opts.apply === true
+          ? morningBriefRaw
+          : sanitizeDryRunMorningBriefResult(morningBriefRaw, workspaceDir),
+      evaluateMemory:
+        opts.apply === true
+          ? evaluateMemoryRaw
+          : sanitizeDryRunEvaluateMemoryResult(evaluateMemoryRaw, workspaceDir),
+      adjustMemoryPolicy:
+        opts.apply === true
+          ? adjustMemoryPolicyRaw
+          : sanitizeDryRunAdjustMemoryPolicyResult(adjustMemoryPolicyRaw, workspaceDir),
+      freshness:
+        opts.apply === true
+          ? freshnessRaw
+          : sanitizeDryRunFreshnessResult(freshnessRaw, workspaceDir),
+      nightRoi:
+        opts.apply === true ? nightRoiRaw : sanitizeDryRunNightRoiResult(nightRoiRaw, workspaceDir),
       incubateSkills:
         opts.apply === true
           ? incubateRaw

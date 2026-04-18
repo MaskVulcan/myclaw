@@ -33,6 +33,8 @@ export const MemoryGetSchema = Type.Object({
 export function resolveMemoryToolContext(options: {
   config?: OpenClawConfig;
   agentSessionKey?: string;
+  workspaceDir?: string;
+  activeProjectId?: string;
 }) {
   const cfg = options.config;
   if (!cfg) {
@@ -87,6 +89,8 @@ export function createMemoryTool(params: {
   options: {
     config?: OpenClawConfig;
     agentSessionKey?: string;
+    workspaceDir?: string;
+    activeProjectId?: string;
   };
   label: string;
   name: string;

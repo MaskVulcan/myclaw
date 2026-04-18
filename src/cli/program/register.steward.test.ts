@@ -5,6 +5,14 @@ import { createCliRuntimeCapture } from "../test-runtime-capture.js";
 const stewardIngestCommand = vi.fn();
 const stewardCurateCommand = vi.fn();
 const stewardMaintainCommand = vi.fn();
+const stewardArchiveMemoryCommand = vi.fn();
+const stewardRebuildGraphCommand = vi.fn();
+const stewardDigestCommand = vi.fn();
+const stewardMorningBriefCommand = vi.fn();
+const stewardEvaluateMemoryCommand = vi.fn();
+const stewardAdjustMemoryPolicyCommand = vi.fn();
+const stewardFreshnessCommand = vi.fn();
+const stewardNightRoiCommand = vi.fn();
 const stewardIncubateSkillsCommand = vi.fn();
 const stewardPromoteSkillsCommand = vi.fn();
 const stewardCycleCommand = vi.fn();
@@ -15,6 +23,14 @@ vi.mock("../../commands/steward.js", () => ({
   stewardIngestCommand,
   stewardCurateCommand,
   stewardMaintainCommand,
+  stewardArchiveMemoryCommand,
+  stewardRebuildGraphCommand,
+  stewardDigestCommand,
+  stewardMorningBriefCommand,
+  stewardEvaluateMemoryCommand,
+  stewardAdjustMemoryPolicyCommand,
+  stewardFreshnessCommand,
+  stewardNightRoiCommand,
   stewardIncubateSkillsCommand,
   stewardPromoteSkillsCommand,
   stewardCycleCommand,
@@ -44,6 +60,14 @@ describe("registerStewardCommand", () => {
     stewardIngestCommand.mockResolvedValue(undefined);
     stewardCurateCommand.mockResolvedValue(undefined);
     stewardMaintainCommand.mockResolvedValue(undefined);
+    stewardArchiveMemoryCommand.mockResolvedValue(undefined);
+    stewardRebuildGraphCommand.mockResolvedValue(undefined);
+    stewardDigestCommand.mockResolvedValue(undefined);
+    stewardMorningBriefCommand.mockResolvedValue(undefined);
+    stewardEvaluateMemoryCommand.mockResolvedValue(undefined);
+    stewardAdjustMemoryPolicyCommand.mockResolvedValue(undefined);
+    stewardFreshnessCommand.mockResolvedValue(undefined);
+    stewardNightRoiCommand.mockResolvedValue(undefined);
     stewardIncubateSkillsCommand.mockResolvedValue(undefined);
     stewardPromoteSkillsCommand.mockResolvedValue(undefined);
     stewardCycleCommand.mockResolvedValue(undefined);
@@ -142,6 +166,196 @@ describe("registerStewardCommand", () => {
     );
   });
 
+  it("forwards steward evaluate-memory options", async () => {
+    await runCli([
+      "steward",
+      "evaluate-memory",
+      "--workspace",
+      "/tmp/workspace",
+      "--agent",
+      "ops",
+      "--lookback-days",
+      "21",
+      "--apply",
+      "--json",
+    ]);
+
+    expect(stewardEvaluateMemoryCommand).toHaveBeenCalledWith(
+      expect.objectContaining({
+        workspace: "/tmp/workspace",
+        agent: "ops",
+        lookbackDays: "21",
+        apply: true,
+        json: true,
+      }),
+      runtime,
+    );
+  });
+
+  it("forwards steward archive-memory options", async () => {
+    await runCli([
+      "steward",
+      "archive-memory",
+      "--workspace",
+      "/tmp/workspace",
+      "--agent",
+      "ops",
+      "--apply",
+      "--json",
+    ]);
+
+    expect(stewardArchiveMemoryCommand).toHaveBeenCalledWith(
+      expect.objectContaining({
+        workspace: "/tmp/workspace",
+        agent: "ops",
+        apply: true,
+        json: true,
+      }),
+      runtime,
+    );
+  });
+
+  it("forwards steward rebuild-graph options", async () => {
+    await runCli([
+      "steward",
+      "rebuild-graph",
+      "--workspace",
+      "/tmp/workspace",
+      "--agent",
+      "ops",
+      "--apply",
+      "--json",
+    ]);
+
+    expect(stewardRebuildGraphCommand).toHaveBeenCalledWith(
+      expect.objectContaining({
+        workspace: "/tmp/workspace",
+        agent: "ops",
+        apply: true,
+        json: true,
+      }),
+      runtime,
+    );
+  });
+
+  it("forwards steward digest options", async () => {
+    await runCli([
+      "steward",
+      "digest",
+      "--workspace",
+      "/tmp/workspace",
+      "--agent",
+      "ops",
+      "--apply",
+      "--json",
+    ]);
+
+    expect(stewardDigestCommand).toHaveBeenCalledWith(
+      expect.objectContaining({
+        workspace: "/tmp/workspace",
+        agent: "ops",
+        apply: true,
+        json: true,
+      }),
+      runtime,
+    );
+  });
+
+  it("forwards steward morning-brief options", async () => {
+    await runCli([
+      "steward",
+      "morning-brief",
+      "--workspace",
+      "/tmp/workspace",
+      "--agent",
+      "ops",
+      "--apply",
+      "--json",
+    ]);
+
+    expect(stewardMorningBriefCommand).toHaveBeenCalledWith(
+      expect.objectContaining({
+        workspace: "/tmp/workspace",
+        agent: "ops",
+        apply: true,
+        json: true,
+      }),
+      runtime,
+    );
+  });
+
+  it("forwards steward adjust-memory-policy options", async () => {
+    await runCli([
+      "steward",
+      "adjust-memory-policy",
+      "--workspace",
+      "/tmp/workspace",
+      "--agent",
+      "ops",
+      "--apply",
+      "--json",
+    ]);
+
+    expect(stewardAdjustMemoryPolicyCommand).toHaveBeenCalledWith(
+      expect.objectContaining({
+        workspace: "/tmp/workspace",
+        agent: "ops",
+        apply: true,
+        json: true,
+      }),
+      runtime,
+    );
+  });
+
+  it("forwards steward freshness options", async () => {
+    await runCli([
+      "steward",
+      "freshness",
+      "--workspace",
+      "/tmp/workspace",
+      "--agent",
+      "ops",
+      "--apply",
+      "--json",
+    ]);
+
+    expect(stewardFreshnessCommand).toHaveBeenCalledWith(
+      expect.objectContaining({
+        workspace: "/tmp/workspace",
+        agent: "ops",
+        apply: true,
+        json: true,
+      }),
+      runtime,
+    );
+  });
+
+  it("forwards steward night-roi options", async () => {
+    await runCli([
+      "steward",
+      "night-roi",
+      "--workspace",
+      "/tmp/workspace",
+      "--agent",
+      "ops",
+      "--lookback-days",
+      "21",
+      "--apply",
+      "--json",
+    ]);
+
+    expect(stewardNightRoiCommand).toHaveBeenCalledWith(
+      expect.objectContaining({
+        workspace: "/tmp/workspace",
+        agent: "ops",
+        lookbackDays: "21",
+        apply: true,
+        json: true,
+      }),
+      runtime,
+    );
+  });
+
   it("forwards steward incubate-skills options", async () => {
     await runCli([
       "steward",
@@ -233,6 +447,7 @@ describe("registerStewardCommand", () => {
         active: "60",
         recent: "3",
         curateLimit: "8",
+        evaluateLookbackDays: "14",
         incubateLimit: "9",
         promoteLimit: "4",
         minCandidates: "3",

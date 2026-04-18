@@ -10,6 +10,7 @@ export type OpenClawPluginToolOptions = {
   agentAccountId?: string;
   agentTo?: string;
   agentThreadId?: string | number;
+  activeProjectId?: string;
   agentDir?: string;
   workspaceDir?: string;
   config?: OpenClawConfig;
@@ -49,6 +50,7 @@ export function resolveOpenClawPluginToolInputs(params: {
       workspaceDir,
       agentDir: options?.agentDir,
       agentId: sessionAgentId,
+      activeProjectId: options?.activeProjectId,
       sessionKey: options?.agentSessionKey,
       sessionId: options?.sessionId,
       browser: {

@@ -26,6 +26,8 @@ export type RunEmbeddedPiAgentParams = {
   sessionId: string;
   sessionKey?: string;
   agentId?: string;
+  /** Explicit active project scope for this run; never inferred heuristically. */
+  activeProjectId?: string;
   messageChannel?: string;
   messageProvider?: string;
   agentAccountId?: string;

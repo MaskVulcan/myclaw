@@ -147,6 +147,13 @@ export async function loadSubagentSpawnModuleForTest(params: {
         updateSessionStore: (...args: unknown[]) => params.updateSessionStoreMock?.(...args),
       };
     });
+    vi.doMock("../config/sessions/store.js", async (importOriginal) => {
+      const actual = await importOriginal<typeof import("../config/sessions/store.js")>();
+      return {
+        ...actual,
+        updateSessionStore: (...args: unknown[]) => params.updateSessionStoreMock?.(...args),
+      };
+    });
   }
 
   if (params.pruneLegacyStoreKeysMock) {

@@ -114,6 +114,20 @@ describe("registerAgentCommands", () => {
     );
   });
 
+  it("forwards --project to agentCliCommand as activeProjectId", async () => {
+    await runCli(["agent", "--message", "hi", "--project", "apollo"]);
+
+    expect(agentCliCommandMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        message: "hi",
+        project: "apollo",
+        activeProjectId: "apollo",
+      }),
+      runtime,
+      { deps: true },
+    );
+  });
+
   it("runs agents add and computes hasFlags based on explicit options", async () => {
     await runCli(["agents", "add", "alpha"]);
     expect(agentsAddCommandMock).toHaveBeenNthCalledWith(

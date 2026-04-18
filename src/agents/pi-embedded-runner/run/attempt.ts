@@ -8,6 +8,7 @@ import {
 } from "@mariozechner/pi-coding-agent";
 import { resolveHeartbeatPrompt } from "../../../auto-reply/heartbeat.js";
 import { resolveChannelCapabilities } from "../../../config/channel-capabilities.js";
+import type { OpenClawConfig } from "../../../config/config.js";
 import { getMachineDisplayName } from "../../../infra/machine-name.js";
 import {
   ensureGlobalUndiciEnvProxyDispatcher,
@@ -28,6 +29,7 @@ import {
 import { getGlobalHookRunner } from "../../../plugins/hook-runner-global.js";
 import { resolveToolCallArgumentsEncoding } from "../../../plugins/provider-model-compat.js";
 import { isSubagentSessionKey } from "../../../routing/session-key.js";
+import { getActiveRuntimeWebToolsMetadata } from "../../../secrets/runtime.js";
 import { buildTtsSystemPromptHint } from "../../../tts/tts.js";
 import { resolveUserPath } from "../../../utils.js";
 import { normalizeMessageChannel } from "../../../utils/message-channel.js";
@@ -53,7 +55,6 @@ import { DEFAULT_CONTEXT_TOKENS } from "../../defaults.js";
 import { resolveOpenClawDocsPath } from "../../docs-path.js";
 import { isTimeoutError } from "../../failover-error.js";
 import { resolveImageSanitizationLimits } from "../../image-sanitization.js";
-import { resolveDefaultMemoryProviderKernel } from "../../memory-provider-kernel.js";
 import { buildModelAliasLines } from "../../model-alias-lines.js";
 import { resolveModelAuthMode } from "../../model-auth.js";
 import { resolveDefaultModelForAgent } from "../../model-selection.js";
@@ -95,11 +96,15 @@ import {
 import { buildSystemPromptParams } from "../../system-prompt-params.js";
 import { buildSystemPromptReport } from "../../system-prompt-report.js";
 import { sanitizeToolCallIdsForCloudCodeAssist } from "../../tool-call-id.js";
+import { UNKNOWN_TOOL_THRESHOLD } from "../../tool-loop-detection.js";
+import { createWebFetchTool } from "../../tools/web-fetch.js";
+import { createWebSearchTool } from "../../tools/web-search.js";
 import { resolveTranscriptPolicy } from "../../transcript-policy.js";
 import { DEFAULT_BOOTSTRAP_FILENAME } from "../../workspace.js";
 import { isRunnerAbortError } from "../abort.js";
 import { isCacheTtlEligibleProvider } from "../cache-ttl.js";
 import { resolveCompactionTimeoutMs } from "../compaction-safety-timeout.js";
+import { runContextEngineMaintenance } from "../context-engine-maintenance.js";
 import { buildEmbeddedExtensionFactories } from "../extensions.js";
 import { applyExtraParamsToAgent, resolveAgentTransportOverride } from "../extra-params.js";
 import {
@@ -131,7 +136,11 @@ import { installToolResultContextGuard } from "../tool-result-context-guard.js";
 import { splitSdkTools } from "../tool-split.js";
 import { describeUnknownError, mapThinkingLevel } from "../utils.js";
 import { flushPendingToolResultsAfterIdle } from "../wait-for-idle-before-flush.js";
-import { assembleAttemptContextEngine } from "./attempt.context-engine-helpers.js";
+import {
+  assembleAttemptContextEngine,
+  finalizeAttemptContextEngineTurn,
+  runAttemptContextEngineBootstrap,
+} from "./attempt.context-engine-helpers.js";
 import {
   buildAfterTurnRuntimeContext,
   prependSystemPromptAddition,
@@ -155,7 +164,10 @@ import {
   shouldUseOpenAIWebSocketTransport,
 } from "./attempt.thread-helpers.js";
 import {
+  buildKimiSimpleInfoSearchQuery,
   shouldRepairMalformedAnthropicToolCallArguments,
+  shouldPrefetchSimpleInfoWebContext,
+  shouldRestrictKimiToolsToWebOnly,
   wrapStreamFnDecodeXaiToolCallArguments,
   wrapStreamFnRepairMalformedToolCallArguments,
 } from "./attempt.tool-call-argument-repair.js";
@@ -201,7 +213,10 @@ export {
   wrapOllamaCompatNumCtx,
 } from "../../../plugin-sdk/ollama.js";
 export {
+  buildKimiSimpleInfoSearchQuery,
   decodeHtmlEntitiesInObject,
+  shouldPrefetchSimpleInfoWebContext,
+  shouldRestrictKimiToolsToWebOnly,
   wrapStreamFnRepairMalformedToolCallArguments,
 } from "./attempt.tool-call-argument-repair.js";
 export {
@@ -210,6 +225,45 @@ export {
 } from "./attempt.tool-call-normalization.js";
 
 const MAX_BTW_SNAPSHOT_MESSAGES = 100;
+const KIMI_SIMPLE_INFO_NEWS_QUERY_RE = /(新闻|news|头条|快讯)/i;
+const KIMI_SIMPLE_INFO_WEATHER_QUERY_RE = /(天气|weather|预报|气温|温度|下雨|降雨|阵雨)/i;
+const PREFETCH_NEWS_SEARCH_QUERY_LIMIT = 3;
+const PREFETCH_WEATHER_SEARCH_QUERY_LIMIT = 5;
+const PREFETCH_NEWS_SEARCH_RESULT_LIMIT = 4;
+const PREFETCH_NEWS_CONTEXT_RESULT_LIMIT = 4;
+const PREFETCH_NEWS_FETCH_PAGE_LIMIT = 2;
+const PREFETCH_NEWS_FETCH_MAX_CHARS = 2_800;
+const PREFETCH_CONTEXT_MAX_CHARS = 10_000;
+const PREFETCH_NEWS_PREFERRED_HOST_RE =
+  /(^|\.)(reuters\.com|apnews\.com|theverge\.com|techcrunch\.com|venturebeat\.com|cnbc\.com|bloomberg\.com|ft\.com|wsj\.com|nytimes\.com|axios\.com|scmp\.com|36kr\.com|huxiu\.com|jiemian\.com|caixin\.com|cls\.cn|stcn\.com|ithome\.com)$/i;
+const PREFETCH_NEWS_EXCLUDED_HOST_RE =
+  /(^|\.)(github\.com|wikipedia\.org|youtube\.com|youtu\.be|reddit\.com|x\.com|twitter\.com|linkedin\.com|huggingface\.co|arxiv\.org)$/i;
+const PREFETCH_NEWS_DATE_HINT_RE =
+  /\b(20\d{2}|today|latest|breaking|hour|hours|minute|minutes)\b|今天|今日|最新|快讯|刚刚|小时前|分钟前|月|日/i;
+const PREFETCH_NEWS_NON_ARTICLE_PATH_RE =
+  /\/(search|tag|tags|topic|topics|category|categories|video|videos|podcast|podcasts|newsletter|newsletters|about|careers|jobs|docs|api|reference)(\/|$)/i;
+const PREFETCH_WEATHER_PREFERRED_HOST_RE =
+  /(^|\.)(weather\.com|accuweather\.com|weather\.gov|timeanddate\.com|hko\.gov\.hk|cma\.gov\.cn|nmc\.cn|metoffice\.gov\.uk)$/i;
+const PREFETCH_WEATHER_EXCLUDED_HOST_RE =
+  /(^|\.)(github\.com|wikipedia\.org|zhihu\.com|x\.com|twitter\.com|reddit\.com|youtube\.com|youtu\.be)$/i;
+const PREFETCH_WEATHER_KEYWORD_RE =
+  /\b(weather|forecast|temperature|humidity|rain|storm|shower)\b|天气|预报|气温|温度|降雨|湿度|阵雨/i;
+
+type KimiPrefetchSearchHit = {
+  query: string;
+  title: string;
+  url: string;
+  snippet?: string;
+  siteName?: string;
+  score: number;
+};
+
+type KimiPrefetchFetchedPage = {
+  url: string;
+  title?: string;
+  text: string;
+  fetchedAt?: string;
+};
 
 function summarizeMessagePayload(msg: AgentMessage): { textChars: number; imageBlocks: number } {
   const content = (msg as { content?: unknown }).content;
@@ -237,6 +291,589 @@ function summarizeMessagePayload(msg: AgentMessage): { textChars: number; imageB
   }
 
   return { textChars, imageBlocks };
+}
+
+function extractToolResultText(result: unknown): string | undefined {
+  if (!result || typeof result !== "object") {
+    return undefined;
+  }
+  const content = (result as { content?: unknown }).content;
+  if (!Array.isArray(content)) {
+    return undefined;
+  }
+  for (const block of content) {
+    if (!block || typeof block !== "object") {
+      continue;
+    }
+    const text = (block as { text?: unknown }).text;
+    if (typeof text === "string" && text.trim()) {
+      return text.trim();
+    }
+  }
+  return undefined;
+}
+
+function isKimiSimpleInfoNewsQuery(text: string): boolean {
+  return KIMI_SIMPLE_INFO_NEWS_QUERY_RE.test(text);
+}
+
+function isKimiSimpleInfoWeatherQuery(text: string): boolean {
+  return KIMI_SIMPLE_INFO_WEATHER_QUERY_RE.test(text);
+}
+
+function normalizeInlinePrefetchText(value: unknown): string | undefined {
+  if (typeof value !== "string") {
+    return undefined;
+  }
+  const normalized = value.replace(/\s+/g, " ").trim();
+  return normalized || undefined;
+}
+
+function normalizeBlockPrefetchText(value: unknown): string | undefined {
+  if (typeof value !== "string") {
+    return undefined;
+  }
+  const normalized = value
+    .replace(/\r\n/g, "\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+  return normalized || undefined;
+}
+
+function truncatePrefetchText(text: string, maxChars: number): string {
+  if (text.length <= maxChars) {
+    return text;
+  }
+  return `${text.slice(0, maxChars)}\n...[truncated]`;
+}
+
+function formatLocalIsoDate(now: Date): string {
+  const year = now.getFullYear();
+  const month = String(now.getMonth() + 1).padStart(2, "0");
+  const day = String(now.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
+function dedupePrefetchQueries(queries: string[]): string[] {
+  const deduped: string[] = [];
+  const seen = new Set<string>();
+  for (const candidate of queries) {
+    const normalized = candidate.replace(/\s+/g, " ").trim();
+    if (!normalized) {
+      continue;
+    }
+    const key = normalized.toLowerCase();
+    if (seen.has(key)) {
+      continue;
+    }
+    seen.add(key);
+    deduped.push(normalized);
+  }
+  return deduped;
+}
+
+function extractSimpleWeatherLocation(query: string): string | undefined {
+  const location = query
+    .replace(
+      /(未来\d+天|未来三天|接下来\d+天|接下来三天|今天|明天|后天|本周|未来一周|一周内|\bnext\s+\d+\s+days\b|\bnext\s+three\s+days\b|\bweather\s+forecast\b|\bweather\b|\bforecast\b|天气|预报|气温|温度|下雨|降雨|阵雨|的)/gi,
+      " ",
+    )
+    .replace(/\s+/g, " ")
+    .trim();
+  return location || undefined;
+}
+
+export function buildKimiSimpleInfoPrefetchSearchQueries(
+  text: string,
+  now: Date = new Date(),
+): string[] {
+  const query = buildKimiSimpleInfoSearchQuery(text).trim();
+  if (!query) {
+    return [];
+  }
+
+  const queries = [query];
+  if (isKimiSimpleInfoWeatherQuery(text) || isKimiSimpleInfoWeatherQuery(query)) {
+    const location = extractSimpleWeatherLocation(query);
+    if (location) {
+      queries.push(`${location} weather forecast next 3 days`);
+      if (/(香港|hong kong)/i.test(location)) {
+        queries.push("Hong Kong Observatory 9 day weather forecast");
+      }
+      queries.push(`${location} official weather forecast`);
+      queries.push(`${location} 官方 天气 预报`);
+    }
+    return dedupePrefetchQueries(queries).slice(0, PREFETCH_WEATHER_SEARCH_QUERY_LIMIT);
+  }
+
+  if (!isKimiSimpleInfoNewsQuery(text) && !isKimiSimpleInfoNewsQuery(query)) {
+    return queries;
+  }
+
+  const isoDate = formatLocalIsoDate(now);
+  if (
+    /^AI news today$/i.test(query) ||
+    /(AI|人工智能).*(新闻|news)|(新闻|news).*(AI|人工智能)/i.test(text)
+  ) {
+    queries.push(`AI news ${isoDate}`);
+    queries.push(`artificial intelligence news ${isoDate}`);
+    queries.push(`人工智能 最新 新闻 ${isoDate}`);
+  } else {
+    if (!/(今天|今日|\btoday\b|20\d{2}-\d{2}-\d{2})/i.test(query)) {
+      queries.push(`${query} ${isoDate}`);
+    }
+    if (/\bnews\b/i.test(query) && !/\blatest\b/i.test(query)) {
+      queries.push(query.replace(/\bnews\b/i, "latest news"));
+    } else if (/新闻/.test(query) && !/最新/.test(query)) {
+      queries.push(query.replace(/新闻/, "最新新闻"));
+    } else {
+      queries.push(`${query} latest`);
+    }
+  }
+
+  return dedupePrefetchQueries(queries).slice(0, PREFETCH_NEWS_SEARCH_QUERY_LIMIT);
+}
+
+function extractToolResultPayload(result: unknown): Record<string, unknown> | undefined {
+  if (!result || typeof result !== "object") {
+    return undefined;
+  }
+  const details = (result as { details?: unknown }).details;
+  if (details && typeof details === "object" && !Array.isArray(details)) {
+    return details as Record<string, unknown>;
+  }
+  const text = extractToolResultText(result);
+  if (!text) {
+    return undefined;
+  }
+  try {
+    const parsed = JSON.parse(text) as unknown;
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed)
+      ? (parsed as Record<string, unknown>)
+      : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function canonicalizePrefetchUrl(rawUrl: string): { url: string; host: string } | undefined {
+  try {
+    const url = new URL(rawUrl);
+    if (url.protocol !== "http:" && url.protocol !== "https:") {
+      return undefined;
+    }
+    url.hash = "";
+    for (const key of url.searchParams.keys()) {
+      if (/^utm_/i.test(key)) {
+        url.searchParams.delete(key);
+      }
+    }
+    return {
+      url: url.toString(),
+      host: url.hostname.toLowerCase(),
+    };
+  } catch {
+    return undefined;
+  }
+}
+
+export function scoreKimiSimpleInfoNewsSearchHit(params: {
+  title: string;
+  url: string;
+  snippet?: string;
+  siteName?: string;
+}): number {
+  const canonical = canonicalizePrefetchUrl(params.url);
+  let score = 0;
+  const combined = [params.title, params.snippet, params.siteName].filter(Boolean).join(" ");
+  if (canonical?.host && PREFETCH_NEWS_PREFERRED_HOST_RE.test(canonical.host)) {
+    score += 4;
+  }
+  if (canonical?.host && PREFETCH_NEWS_EXCLUDED_HOST_RE.test(canonical.host)) {
+    score -= 6;
+  }
+  if (PREFETCH_NEWS_DATE_HINT_RE.test(combined)) {
+    score += 2;
+  }
+  if (combined.length >= 40) {
+    score += 1;
+  }
+  if (params.siteName) {
+    score += 1;
+  }
+  if (canonical) {
+    try {
+      const pathname = new URL(canonical.url).pathname;
+      if (PREFETCH_NEWS_NON_ARTICLE_PATH_RE.test(pathname)) {
+        score -= 2;
+      }
+      if (pathname.split("/").filter(Boolean).length >= 2) {
+        score += 1;
+      }
+    } catch {
+      // Keep ranking resilient to malformed URLs.
+    }
+  }
+  return score;
+}
+
+function scoreKimiSimpleInfoWeatherSearchHit(params: {
+  title: string;
+  url: string;
+  snippet?: string;
+  siteName?: string;
+}): number {
+  const canonical = canonicalizePrefetchUrl(params.url);
+  let score = 0;
+  const combined = [params.title, params.snippet, params.siteName].filter(Boolean).join(" ");
+  if (canonical?.host && PREFETCH_WEATHER_PREFERRED_HOST_RE.test(canonical.host)) {
+    score += 5;
+  }
+  if (canonical?.host && PREFETCH_WEATHER_EXCLUDED_HOST_RE.test(canonical.host)) {
+    score -= 6;
+  }
+  if (PREFETCH_WEATHER_KEYWORD_RE.test(combined)) {
+    score += 3;
+  }
+  if (canonical?.host?.includes("gov") || canonical?.host?.includes("weather")) {
+    score += 2;
+  }
+  return score;
+}
+
+function extractKimiPrefetchSearchHits(
+  result: unknown,
+  query: string,
+  scorer: (params: {
+    title: string;
+    url: string;
+    snippet?: string;
+    siteName?: string;
+  }) => number = scoreKimiSimpleInfoNewsSearchHit,
+): KimiPrefetchSearchHit[] {
+  const payload = extractToolResultPayload(result);
+  const rawResults = Array.isArray(payload?.results) ? payload.results : [];
+  const hits: KimiPrefetchSearchHit[] = [];
+  for (const rawHit of rawResults) {
+    if (!rawHit || typeof rawHit !== "object") {
+      continue;
+    }
+    const title = normalizeInlinePrefetchText((rawHit as { title?: unknown }).title);
+    const rawUrl = normalizeInlinePrefetchText((rawHit as { url?: unknown }).url);
+    if (!title || !rawUrl) {
+      continue;
+    }
+    const canonical = canonicalizePrefetchUrl(rawUrl);
+    if (!canonical) {
+      continue;
+    }
+    const snippet = normalizeInlinePrefetchText((rawHit as { snippet?: unknown }).snippet);
+    const siteName = normalizeInlinePrefetchText((rawHit as { siteName?: unknown }).siteName);
+    hits.push({
+      query,
+      title,
+      url: canonical.url,
+      snippet,
+      siteName,
+      score: scorer({
+        title,
+        url: canonical.url,
+        snippet,
+        siteName,
+      }),
+    });
+  }
+  return hits;
+}
+
+function rankKimiPrefetchSearchHits(hits: KimiPrefetchSearchHit[]): KimiPrefetchSearchHit[] {
+  const deduped = new Map<string, KimiPrefetchSearchHit>();
+  for (const hit of hits) {
+    const existing = deduped.get(hit.url);
+    if (!existing || hit.score > existing.score) {
+      deduped.set(hit.url, hit);
+    }
+  }
+  return [...deduped.values()].toSorted((a, b) => b.score - a.score || a.url.localeCompare(b.url));
+}
+
+function extractKimiPrefetchFetchedPage(
+  result: unknown,
+  fallbackUrl: string,
+): KimiPrefetchFetchedPage | undefined {
+  const payload = extractToolResultPayload(result);
+  const text = normalizeBlockPrefetchText(payload?.text);
+  if (!text) {
+    return undefined;
+  }
+  const rawUrl =
+    normalizeInlinePrefetchText(payload?.finalUrl) ??
+    normalizeInlinePrefetchText(payload?.url) ??
+    fallbackUrl;
+  const canonical = canonicalizePrefetchUrl(rawUrl);
+  return {
+    url: canonical?.url ?? fallbackUrl,
+    title: normalizeInlinePrefetchText(payload?.title),
+    text: truncatePrefetchText(text, PREFETCH_NEWS_FETCH_MAX_CHARS),
+    fetchedAt: normalizeInlinePrefetchText(payload?.fetchedAt),
+  };
+}
+
+export function buildPrefetchedKimiSimpleInfoContext(params: {
+  query: string;
+  searchQueries?: string[];
+  searchHits?: KimiPrefetchSearchHit[];
+  fetchedPages?: KimiPrefetchFetchedPage[];
+  rawText?: string;
+  guidance?: string;
+}): string | undefined {
+  const searchHits = params.searchHits ?? [];
+  const fetchedPages = params.fetchedPages ?? [];
+  const rawText = normalizeBlockPrefetchText(params.rawText);
+  if (!searchHits.length && !fetchedPages.length && !rawText) {
+    return undefined;
+  }
+
+  const parts = [
+    "[Prefetched live web search context for this turn]",
+    `Primary search query: ${params.query}`,
+    params.searchQueries && params.searchQueries.length > 1
+      ? `Executed search queries: ${params.searchQueries.join(" | ")}`
+      : undefined,
+    "The live search for this turn is already complete. Answer the user directly right now using the context below.",
+    "Do not say that you will check, search, or query again. Do not mention skills or tool usage.",
+    params.guidance?.trim() || undefined,
+  ].filter(Boolean);
+
+  if (searchHits.length > 0) {
+    parts.push(
+      "[Search hits]",
+      searchHits
+        .slice(0, PREFETCH_NEWS_CONTEXT_RESULT_LIMIT)
+        .map((hit, index) =>
+          [
+            `${index + 1}. ${hit.title}`,
+            `URL: ${hit.url}`,
+            hit.siteName ? `Source: ${hit.siteName}` : undefined,
+            params.searchQueries && params.searchQueries.length > 1
+              ? `Matched query: ${hit.query}`
+              : undefined,
+            hit.snippet ? `Snippet: ${hit.snippet}` : undefined,
+          ]
+            .filter(Boolean)
+            .join("\n"),
+        )
+        .join("\n\n"),
+    );
+  }
+
+  if (fetchedPages.length > 0) {
+    parts.push(
+      "[Fetched page excerpts]",
+      fetchedPages
+        .slice(0, PREFETCH_NEWS_FETCH_PAGE_LIMIT)
+        .map((page, index) =>
+          [
+            `${index + 1}. ${page.title ?? page.url}`,
+            `URL: ${page.url}`,
+            page.fetchedAt ? `Fetched at: ${page.fetchedAt}` : undefined,
+            `Excerpt:\n${page.text}`,
+          ]
+            .filter(Boolean)
+            .join("\n"),
+        )
+        .join("\n\n"),
+    );
+  } else if (rawText) {
+    parts.push(truncatePrefetchText(rawText, 6_000));
+  }
+
+  const context = parts.join("\n\n");
+  return truncatePrefetchText(context, PREFETCH_CONTEXT_MAX_CHARS);
+}
+
+async function prefetchKimiSimpleInfoWebSearchContext(params: {
+  config?: OpenClawConfig;
+  sandboxed?: boolean;
+  prompt: string;
+}): Promise<string | undefined> {
+  const query = buildKimiSimpleInfoSearchQuery(params.prompt);
+  if (!query) {
+    return undefined;
+  }
+  const searchQueries = buildKimiSimpleInfoPrefetchSearchQueries(params.prompt);
+  const runtimeWebTools = getActiveRuntimeWebToolsMetadata();
+  const webSearchTool = createWebSearchTool({
+    config: params.config,
+    sandboxed: params.sandboxed,
+    runtimeWebSearch: runtimeWebTools?.search,
+  });
+  if (!webSearchTool?.execute) {
+    return undefined;
+  }
+
+  if (isKimiSimpleInfoWeatherQuery(params.prompt) || isKimiSimpleInfoWeatherQuery(query)) {
+    const searchResults = await Promise.allSettled(
+      searchQueries.map(async (searchQuery) => {
+        const result = await webSearchTool.execute(
+          "prefetch_web_search",
+          { query: searchQuery, count: PREFETCH_NEWS_SEARCH_RESULT_LIMIT },
+          undefined,
+          undefined,
+        );
+        return {
+          rawText: extractToolResultText(result),
+          hits: extractKimiPrefetchSearchHits(
+            result,
+            searchQuery,
+            scoreKimiSimpleInfoWeatherSearchHit,
+          ),
+        };
+      }),
+    );
+
+    const rawTextParts: string[] = [];
+    const hits: KimiPrefetchSearchHit[] = [];
+    for (const searchResult of searchResults) {
+      if (searchResult.status !== "fulfilled") {
+        continue;
+      }
+      if (searchResult.value.rawText) {
+        rawTextParts.push(searchResult.value.rawText);
+      }
+      hits.push(...searchResult.value.hits);
+    }
+
+    const rankedHits = rankKimiPrefetchSearchHits(hits);
+    const fetchCandidates = rankedHits
+      .filter((hit) => hit.score >= 3)
+      .slice(0, PREFETCH_NEWS_FETCH_PAGE_LIMIT);
+    const webFetchTool = createWebFetchTool({
+      config: params.config,
+      sandboxed: params.sandboxed,
+      runtimeFirecrawl: runtimeWebTools?.fetch.firecrawl,
+    });
+    let fetchedPages: KimiPrefetchFetchedPage[] = [];
+    if (webFetchTool?.execute && fetchCandidates.length > 0) {
+      const fetchResults = await Promise.allSettled(
+        fetchCandidates.map(async (hit) => {
+          const result = await webFetchTool.execute(
+            "prefetch_web_fetch",
+            {
+              url: hit.url,
+              extractMode: "text",
+              maxChars: PREFETCH_NEWS_FETCH_MAX_CHARS,
+            },
+            undefined,
+            undefined,
+          );
+          return extractKimiPrefetchFetchedPage(result, hit.url);
+        }),
+      );
+      fetchedPages = fetchResults
+        .flatMap((fetchResult) =>
+          fetchResult.status === "fulfilled" && fetchResult.value ? [fetchResult.value] : [],
+        )
+        .slice(0, PREFETCH_NEWS_FETCH_PAGE_LIMIT);
+    }
+
+    if ((rankedHits[0]?.score ?? Number.NEGATIVE_INFINITY) < 2 && fetchedPages.length === 0) {
+      return undefined;
+    }
+
+    return buildPrefetchedKimiSimpleInfoContext({
+      query,
+      searchQueries,
+      searchHits: rankedHits,
+      fetchedPages,
+      rawText: rawTextParts.join("\n\n---\n\n"),
+      guidance:
+        "Summarize the weather or forecast directly. Prefer official meteorological sources and forecast pages. If the forecast horizon or locality is ambiguous, say so briefly.",
+    });
+  }
+
+  if (isKimiSimpleInfoNewsQuery(params.prompt) || isKimiSimpleInfoNewsQuery(query)) {
+    const searchResults = await Promise.allSettled(
+      searchQueries.map(async (searchQuery) => {
+        const result = await webSearchTool.execute(
+          "prefetch_web_search",
+          { query: searchQuery, count: PREFETCH_NEWS_SEARCH_RESULT_LIMIT },
+          undefined,
+          undefined,
+        );
+        return {
+          rawText: extractToolResultText(result),
+          hits: extractKimiPrefetchSearchHits(result, searchQuery),
+        };
+      }),
+    );
+
+    const rawTextParts: string[] = [];
+    const hits: KimiPrefetchSearchHit[] = [];
+    for (const searchResult of searchResults) {
+      if (searchResult.status !== "fulfilled") {
+        continue;
+      }
+      if (searchResult.value.rawText) {
+        rawTextParts.push(searchResult.value.rawText);
+      }
+      hits.push(...searchResult.value.hits);
+    }
+
+    const rankedHits = rankKimiPrefetchSearchHits(hits);
+    const fetchCandidates = rankedHits
+      .filter((hit) => hit.score >= 0)
+      .slice(0, PREFETCH_NEWS_FETCH_PAGE_LIMIT);
+    const webFetchTool = createWebFetchTool({
+      config: params.config,
+      sandboxed: params.sandboxed,
+      runtimeFirecrawl: runtimeWebTools?.fetch.firecrawl,
+    });
+    let fetchedPages: KimiPrefetchFetchedPage[] = [];
+    if (webFetchTool?.execute && fetchCandidates.length > 0) {
+      const fetchResults = await Promise.allSettled(
+        fetchCandidates.map(async (hit) => {
+          const result = await webFetchTool.execute(
+            "prefetch_web_fetch",
+            {
+              url: hit.url,
+              extractMode: "text",
+              maxChars: PREFETCH_NEWS_FETCH_MAX_CHARS,
+            },
+            undefined,
+            undefined,
+          );
+          return extractKimiPrefetchFetchedPage(result, hit.url);
+        }),
+      );
+      fetchedPages = fetchResults
+        .flatMap((fetchResult) =>
+          fetchResult.status === "fulfilled" && fetchResult.value ? [fetchResult.value] : [],
+        )
+        .slice(0, PREFETCH_NEWS_FETCH_PAGE_LIMIT);
+    }
+
+    return buildPrefetchedKimiSimpleInfoContext({
+      query,
+      searchQueries,
+      searchHits: rankedHits,
+      fetchedPages,
+      rawText: rawTextParts.join("\n\n---\n\n"),
+      guidance:
+        "Focus on the freshest items that clearly look like current news. Prefer hits with concrete dates or time references. If freshness is uncertain, say so briefly.",
+    });
+  }
+
+  const result = await webSearchTool.execute(
+    "prefetch_web_search",
+    { query },
+    undefined,
+    undefined,
+  );
+  return buildPrefetchedKimiSimpleInfoContext({
+    query,
+    rawText: extractToolResultText(result),
+  });
 }
 
 function summarizeSessionContext(messages: AgentMessage[]): {
@@ -272,6 +909,16 @@ function summarizeSessionContext(messages: AgentMessage[]): {
     totalImageBlocks,
     maxMessageTextChars,
   };
+}
+
+export function resolveUnknownToolGuardThreshold(loopDetection?: {
+  enabled?: boolean;
+  unknownToolThreshold?: number;
+}): number | undefined {
+  if (loopDetection?.enabled !== true) {
+    return undefined;
+  }
+  return loopDetection.unknownToolThreshold ?? UNKNOWN_TOOL_THRESHOLD;
 }
 
 export async function runEmbeddedAttempt(
@@ -336,6 +983,7 @@ export async function runEmbeddedAttempt(
         sessionKey: params.sessionKey,
         sessionId: params.sessionId,
         sessionFile: params.sessionFile,
+        activeProjectId: params.activeProjectId,
         warn: makeBootstrapWarn({ sessionLabel, warn: (message) => log.warn(message) }),
         contextMode: params.bootstrapContextMode,
         runKind: params.bootstrapContextRunKind,
@@ -383,70 +1031,117 @@ export async function runEmbeddedAttempt(
     let yieldAbortSettled: Promise<void> | null = null;
     // Check if the model supports native image input
     const modelHasVision = params.model.input?.includes("image") ?? false;
-    const toolsRaw = params.disableTools
-      ? []
-      : createOpenClawCodingTools({
-          agentId: sessionAgentId,
-          exec: {
-            ...params.execOverrides,
-            elevated: params.bashElevated,
-          },
-          sandbox,
-          messageProvider: params.messageChannel ?? params.messageProvider,
-          agentAccountId: params.agentAccountId,
-          messageTo: params.messageTo,
-          messageThreadId: params.messageThreadId,
-          groupId: params.groupId,
-          groupChannel: params.groupChannel,
-          groupSpace: params.groupSpace,
-          spawnedBy: params.spawnedBy,
-          senderId: params.senderId,
-          senderName: params.senderName,
-          senderUsername: params.senderUsername,
-          senderE164: params.senderE164,
-          senderIsOwner: params.senderIsOwner,
-          allowGatewaySubagentBinding: params.allowGatewaySubagentBinding,
-          sessionKey: sandboxSessionKey,
-          sessionId: params.sessionId,
-          runId: params.runId,
-          agentDir,
-          workspaceDir: effectiveWorkspace,
-          // When sandboxing uses a copied workspace (`ro` or `none`), effectiveWorkspace points
-          // at the sandbox copy. Spawned subagents should inherit the real workspace instead.
-          spawnWorkspaceDir: resolveAttemptSpawnWorkspaceDir({
-            sandbox,
-            resolvedWorkspace,
-          }),
+    const shouldPrefetchSimpleInfoContext =
+      !params.disableTools &&
+      shouldPrefetchSimpleInfoWebContext({
+        prompt: params.prompt,
+      });
+    const restrictKimiToolsToWebOnly =
+      shouldPrefetchSimpleInfoContext &&
+      shouldRestrictKimiToolsToWebOnly({
+        provider: params.provider,
+        prompt: params.prompt,
+      });
+    let prefetchedSimpleInfoContext: string | undefined;
+    if (shouldPrefetchSimpleInfoContext) {
+      try {
+        prefetchedSimpleInfoContext = await prefetchKimiSimpleInfoWebSearchContext({
           config: params.config,
-          abortSignal: runAbortController.signal,
-          modelProvider: params.model.provider,
-          modelId: params.modelId,
-          modelCompat: params.model.compat,
-          modelContextWindowTokens: params.model.contextWindow,
-          modelAuthMode: resolveModelAuthMode(params.model.provider, params.config),
-          currentChannelId: params.currentChannelId,
-          currentThreadTs: params.currentThreadTs,
-          currentMessageId: params.currentMessageId,
-          replyToMode: params.replyToMode,
-          hasRepliedRef: params.hasRepliedRef,
-          modelHasVision,
-          requireExplicitMessageTarget:
-            params.requireExplicitMessageTarget ?? isSubagentSessionKey(params.sessionKey),
-          disableMessageTool: params.disableMessageTool,
-          onYield: (message) => {
-            yieldDetected = true;
-            yieldMessage = message;
-            queueYieldInterruptForSession?.();
-            runAbortController.abort("sessions_yield");
-            abortSessionForYield?.();
-          },
+          sandboxed: sandbox?.enabled === true,
+          prompt: params.prompt,
         });
+      } catch (err) {
+        log.warn(`prefetch simple-info web_search failed: ${String(err)}`);
+      }
+    }
+    const kimiSimpleInfoLoopDetection = restrictKimiToolsToWebOnly
+      ? {
+          enabled: true,
+          historySize: 12,
+          warningThreshold: 3,
+          criticalThreshold: 4,
+          globalCircuitBreakerThreshold: 5,
+        }
+      : undefined;
+    const toolsRawAll =
+      params.disableTools || prefetchedSimpleInfoContext
+        ? []
+        : createOpenClawCodingTools({
+            agentId: sessionAgentId,
+            exec: {
+              ...params.execOverrides,
+              elevated: params.bashElevated,
+            },
+            loopDetectionOverride: kimiSimpleInfoLoopDetection,
+            sandbox,
+            activeProjectId: params.activeProjectId,
+            messageProvider: params.messageChannel ?? params.messageProvider,
+            agentAccountId: params.agentAccountId,
+            messageTo: params.messageTo,
+            messageThreadId: params.messageThreadId,
+            groupId: params.groupId,
+            groupChannel: params.groupChannel,
+            groupSpace: params.groupSpace,
+            spawnedBy: params.spawnedBy,
+            senderId: params.senderId,
+            senderName: params.senderName,
+            senderUsername: params.senderUsername,
+            senderE164: params.senderE164,
+            senderIsOwner: params.senderIsOwner,
+            allowGatewaySubagentBinding: params.allowGatewaySubagentBinding,
+            sessionKey: sandboxSessionKey,
+            sessionId: params.sessionId,
+            runId: params.runId,
+            agentDir,
+            workspaceDir: effectiveWorkspace,
+            // When sandboxing uses a copied workspace (`ro` or `none`), effectiveWorkspace points
+            // at the sandbox copy. Spawned subagents should inherit the real workspace instead.
+            spawnWorkspaceDir: resolveAttemptSpawnWorkspaceDir({
+              sandbox,
+              resolvedWorkspace,
+            }),
+            config: params.config,
+            abortSignal: runAbortController.signal,
+            modelProvider: params.model.provider,
+            modelId: params.modelId,
+            modelCompat: params.model.compat,
+            modelContextWindowTokens: params.model.contextWindow,
+            modelAuthMode: resolveModelAuthMode(params.model.provider, params.config),
+            currentChannelId: params.currentChannelId,
+            currentThreadTs: params.currentThreadTs,
+            currentMessageId: params.currentMessageId,
+            replyToMode: params.replyToMode,
+            hasRepliedRef: params.hasRepliedRef,
+            modelHasVision,
+            requireExplicitMessageTarget:
+              params.requireExplicitMessageTarget ?? isSubagentSessionKey(params.sessionKey),
+            disableMessageTool: params.disableMessageTool,
+            onYield: (message) => {
+              yieldDetected = true;
+              yieldMessage = message;
+              queueYieldInterruptForSession?.();
+              runAbortController.abort("sessions_yield");
+              abortSessionForYield?.();
+            },
+          });
+    const toolsRaw = restrictKimiToolsToWebOnly
+      ? toolsRawAll.filter((tool) => tool.name === "web_search" || tool.name === "web_fetch")
+      : toolsRawAll;
+    if (prefetchedSimpleInfoContext) {
+      log.warn("prefetched simple-info web_search context; running model without live tools");
+    } else if (restrictKimiToolsToWebOnly) {
+      log.warn(
+        "restricting Kimi toolset to web_search/web_fetch and tightening loop detection for simple info query",
+      );
+    }
+    const effectiveSkillsPrompt = prefetchedSimpleInfoContext ? undefined : skillsPrompt;
     const toolsEnabled = supportsModelTools(params.model);
     const tools = sanitizeToolsForGoogle({
       tools: toolsEnabled ? toolsRaw : [],
       provider: params.provider,
     });
-    const clientTools = toolsEnabled ? params.clientTools : undefined;
+    const clientTools =
+      toolsEnabled && !restrictKimiToolsToWebOnly ? params.clientTools : undefined;
     const bundleMcpRuntime = toolsEnabled
       ? await createBundleMcpToolRuntime({
           workspaceDir: effectiveWorkspace,
@@ -603,11 +1298,13 @@ export async function runEmbeddedAttempt(
       ownerDisplaySecret: ownerDisplay.ownerDisplaySecret,
       reasoningTagHint,
       heartbeatPrompt,
-      skillsPrompt,
+      skillsPrompt: effectiveSkillsPrompt ?? "",
       docsPath: docsPath ?? undefined,
       ttsHint,
       workspaceNotes,
       reactionGuidance,
+      sessionKey: params.sessionKey,
+      activeProjectId: params.activeProjectId,
       promptMode,
       acpEnabled: params.config?.acp?.enabled !== false,
       runtimeInfo,
@@ -646,7 +1343,7 @@ export async function runEmbeddedAttempt(
       systemPrompt: appendPrompt,
       bootstrapFiles: hookAdjustedBootstrapFiles,
       injectedFiles: contextFiles,
-      skillsPrompt,
+      skillsPrompt: effectiveSkillsPrompt ?? "",
       tools: effectiveTools,
     });
     const systemPromptOverride = createSystemPromptOverride(appendPrompt);
@@ -691,7 +1388,7 @@ export async function runEmbeddedAttempt(
       });
       trackSessionManagerAccess(params.sessionFile);
 
-      await resolveDefaultMemoryProviderKernel().bootstrap({
+      await runAttemptContextEngineBootstrap({
         hadSessionFile,
         contextEngine: params.contextEngine,
         sessionId: params.sessionId,
@@ -704,7 +1401,7 @@ export async function runEmbeddedAttempt(
           agentDir,
         }),
         runMaintenance: async (contextParams) =>
-          await resolveDefaultMemoryProviderKernel().maintain({
+          await runContextEngineMaintenance({
             contextEngine: contextParams.contextEngine as never,
             sessionId: contextParams.sessionId,
             sessionKey: contextParams.sessionKey,
@@ -1005,6 +1702,9 @@ export async function runEmbeddedAttempt(
       activeSession.agent.streamFn = wrapStreamFnTrimToolCallNames(
         activeSession.agent.streamFn,
         allowedToolNames,
+        {
+          unknownToolThreshold: resolveUnknownToolGuardThreshold(clientToolLoopDetection),
+        },
       );
 
       if (
@@ -1202,6 +1902,7 @@ export async function runEmbeddedAttempt(
         enforceFinalTag: params.enforceFinalTag,
         config: params.config,
         sessionKey: sandboxSessionKey,
+        activeProjectId: params.activeProjectId,
         sessionId: params.sessionId,
         agentId: sessionAgentId,
       });
@@ -1336,6 +2037,12 @@ export async function runEmbeddedAttempt(
             preserveExactPrompt: heartbeatPrompt,
           },
         );
+        if (prefetchedSimpleInfoContext) {
+          effectivePrompt = `${prefetchedSimpleInfoContext}\n\n${effectivePrompt}`;
+          log.debug(
+            `prefetched simple-info context prepended to prompt (${prefetchedSimpleInfoContext.length} chars)`,
+          );
+        }
         const hookCtx = {
           runId: params.runId,
           agentId: hookAgentId,
@@ -1665,7 +2372,7 @@ export async function runEmbeddedAttempt(
             workspaceDir: effectiveWorkspace,
             agentDir,
           });
-          await resolveDefaultMemoryProviderKernel().syncTurn({
+          await finalizeAttemptContextEngineTurn({
             contextEngine: params.contextEngine,
             promptError: Boolean(promptError),
             aborted,
@@ -1678,7 +2385,7 @@ export async function runEmbeddedAttempt(
             tokenBudget: params.contextTokenBudget,
             runtimeContext: afterTurnRuntimeContext,
             runMaintenance: async (contextParams) =>
-              await resolveDefaultMemoryProviderKernel().maintain({
+              await runContextEngineMaintenance({
                 contextEngine: contextParams.contextEngine as never,
                 sessionId: contextParams.sessionId,
                 sessionKey: contextParams.sessionKey,

@@ -126,6 +126,7 @@ export type CompactEmbeddedPiSessionParams = {
   sessionId: string;
   runId?: string;
   sessionKey?: string;
+  activeProjectId?: string;
   messageChannel?: string;
   messageProvider?: string;
   agentAccountId?: string;
@@ -437,6 +438,7 @@ export async function compactEmbeddedPiSessionDirect(
       sessionKey: params.sessionKey,
       sessionId: params.sessionId,
       sessionFile: params.sessionFile,
+      activeProjectId: params.activeProjectId,
       warn: makeBootstrapWarn({
         sessionLabel,
         warn: (message) => log.warn(message),
@@ -464,6 +466,7 @@ export async function compactEmbeddedPiSessionDirect(
         elevated: params.bashElevated,
       },
       sandbox,
+      activeProjectId: params.activeProjectId,
       messageProvider: resolvedMessageProvider,
       agentAccountId: params.agentAccountId,
       sessionKey: sandboxSessionKey,
@@ -634,6 +637,8 @@ export async function compactEmbeddedPiSessionDirect(
       skillsPrompt,
       docsPath: docsPath ?? undefined,
       ttsHint,
+      sessionKey: params.sessionKey,
+      activeProjectId: params.activeProjectId,
       promptMode,
       acpEnabled: params.config?.acp?.enabled !== false,
       runtimeInfo,

@@ -22,6 +22,7 @@ import { handleInlineActions } from "./get-reply-inline-actions.js";
 import { runPreparedReply } from "./get-reply-run.js";
 import { finalizeInboundContext } from "./inbound-context.js";
 import { emitPreAgentMessageHooks } from "./message-preprocess-hooks.js";
+import { resolveExplicitActiveProjectId } from "./project-scope.js";
 import { initSessionState } from "./session.js";
 import { createTypingController } from "./typing.js";
 
@@ -302,13 +303,19 @@ export async function getReplyFromConfig(
   opts?.onTypingController?.(typing);
 
   if (shouldUseBundledSkillFastpass(finalized)) {
-    const bundledSkillFastpassRuntime = await loadBundledSkillFastpassRuntime();
-    const bundledSkillFastpass = await bundledSkillFastpassRuntime.tryHandleBundledSkillFastpass({
-      ctx: finalized,
-      cfg,
-    });
-    if (bundledSkillFastpass.handled) {
-      return bundledSkillFastpass.payload;
+    try {
+      const bundledSkillFastpassRuntime = await loadBundledSkillFastpassRuntime();
+      const bundledSkillFastpass = await bundledSkillFastpassRuntime.tryHandleBundledSkillFastpass({
+        ctx: finalized,
+        cfg,
+      });
+      if (bundledSkillFastpass.handled) {
+        return bundledSkillFastpass.payload;
+      }
+    } catch (error) {
+      defaultRuntime.log(
+        `get-reply: bundled skill fastpass failed, falling back to LLM: ${String(error)}`,
+      );
     }
   }
 
@@ -360,6 +367,11 @@ export async function getReplyFromConfig(
     triggerBodyNormalized,
     bodyStripped,
   } = sessionState;
+  const activeProjectId = resolveExplicitActiveProjectId(
+    resolvedOpts?.activeProjectId,
+    finalized.ProjectId,
+    sessionCtx.ProjectId,
+  );
 
   if (resetTriggered && bodyStripped?.trim()) {
     const { applyResetModelOverride } = await loadSessionResetModelRuntime();
@@ -497,6 +509,7 @@ export async function getReplyFromConfig(
   const inlineActionResult = await handleInlineActions({
     ctx,
     sessionCtx,
+    activeProjectId,
     cfg,
     agentId,
     agentDir,
@@ -556,6 +569,7 @@ export async function getReplyFromConfig(
   return runPreparedReply({
     ctx,
     sessionCtx,
+    activeProjectId,
     cfg,
     agentId,
     agentDir,

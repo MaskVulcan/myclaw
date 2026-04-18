@@ -1,4 +1,4 @@
-import { resolveDefaultAgentId } from "../agents/agent-scope.js";
+import { resolveAgentWorkspaceDir, resolveDefaultAgentId } from "../agents/agent-scope.js";
 import type { CliDeps } from "../cli/deps.js";
 import { createOutboundSendDeps } from "../cli/outbound-send-deps.js";
 import { loadConfig } from "../config/config.js";
@@ -27,6 +27,7 @@ import { SsrFBlockedError } from "../infra/net/ssrf.js";
 import { deliverOutboundPayloads } from "../infra/outbound/deliver.js";
 import { enqueueSystemEvent } from "../infra/system-events.js";
 import { getChildLogger } from "../logging.js";
+import { captureCronRunToMemory } from "../memory-lifecycle/cron-capture.js";
 import { normalizeAgentId, toAgentStoreSessionKey } from "../routing/session-key.js";
 import { defaultRuntime } from "../runtime.js";
 
@@ -504,6 +505,41 @@ export function buildGatewayCronService(params: {
         ).catch((err) => {
           cronLogger.warn({ err: String(err), logPath }, "cron: run log append failed");
         });
+
+        if (job && (evt.summary || evt.error)) {
+          const { agentId, cfg: runtimeConfig } = resolveCronAgent(job.agentId);
+          const workspaceDir = resolveAgentWorkspaceDir(runtimeConfig, agentId);
+          if (workspaceDir) {
+            void captureCronRunToMemory({
+              cfg: runtimeConfig,
+              workspaceDir,
+              agentId,
+              sessionKey: trimToOptionalString(evt.sessionKey),
+              sourceRef: `${evt.jobId}:${String(evt.runAtMs ?? Date.now())}`,
+              jobId: evt.jobId,
+              jobName: job.name,
+              status: evt.status ?? "ok",
+              summary: trimToOptionalString(evt.summary),
+              error: trimToOptionalString(evt.error),
+              deliveryStatus: trimToOptionalString(evt.deliveryStatus),
+              durationMs: evt.durationMs,
+              nextRunAtMs: evt.nextRunAtMs,
+              model: trimToOptionalString(evt.model),
+              provider: trimToOptionalString(evt.provider),
+              metadata: {
+                runAtMs: evt.runAtMs,
+                sessionId: trimToOptionalString(evt.sessionId),
+                delivered: evt.delivered,
+                deliveryError: trimToOptionalString(evt.deliveryError),
+              },
+            }).catch((err) => {
+              cronLogger.warn(
+                { err: String(err), jobId: evt.jobId, workspaceDir },
+                "cron: memory capture failed",
+              );
+            });
+          }
+        }
       }
     },
   });

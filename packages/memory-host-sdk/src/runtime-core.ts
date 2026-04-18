@@ -18,7 +18,18 @@ export type { MemoryCitationsMode } from "../../../src/config/types.memory.js";
 export type {
   MemoryFlushPlan,
   MemoryFlushPlanResolver,
+  MemoryLifecycleArchiveContext,
+  MemoryLifecycleArchiveResult,
+  MemoryLifecycleMaintainContext,
+  MemoryLifecycleMaintainResult,
+  MemoryLifecycleInitializeContext,
+  MemoryLifecycleOrchestrator,
+  MemoryLifecyclePersistContext,
+  MemoryLifecyclePersistResult,
+  MemoryLifecyclePromoteContext,
+  MemoryLifecyclePromoteResult,
   MemoryPluginRuntime,
+  MemoryPromptSectionContext,
   MemoryPromptSectionBuilder,
 } from "../../../src/plugins/memory-state.js";
 export type { OpenClawPluginApi } from "../../../src/plugins/types.js";

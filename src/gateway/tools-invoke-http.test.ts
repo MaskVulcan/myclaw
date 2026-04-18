@@ -402,6 +402,23 @@ describe("POST /tools/invoke", () => {
     expect(lastCreateOpenClawToolsContext?.allowGatewaySubagentBinding).toBe(true);
   });
 
+  it("forwards explicit activeProjectId into tool runtime context", async () => {
+    setMainAllowedTools({ allow: ["tools_invoke_test"] });
+    const res = await invokeTool({
+      port: sharedPort,
+      tool: "tools_invoke_test",
+      args: { mode: "ok" },
+      sessionKey: "main",
+      headers: {
+        ...gatewayAuthHeaders(),
+        "x-openclaw-project-id": "apollo",
+      },
+    });
+
+    expect([200, 404]).toContain(res.status);
+    expect(lastCreateOpenClawToolsContext?.activeProjectId).toBe("apollo");
+  });
+
   it("blocks tool execution when before_tool_call rejects the invoke", async () => {
     setMainAllowedTools({ allow: ["tools_invoke_test"] });
     hookMocks.runBeforeToolCallHook.mockResolvedValueOnce({

@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import fs from "node:fs/promises";
 import { resolveCronStyleNow } from "openclaw/plugin-sdk/memory-core-host-runtime-core";
 import { runWithModelFallback } from "../../agents/model-fallback.js";
+import { sanitizeUserFacingText } from "../../agents/pi-embedded-helpers.js";
 import { runEmbeddedPiAgent } from "../../agents/pi-embedded.js";
 import {
   resolveWeixinDmScopedMemoryRelativePath,
@@ -10,8 +11,18 @@ import {
 import { normalizeChatType } from "../../channels/chat-type.js";
 import { resolveSessionTranscriptPath } from "../../config/sessions.js";
 import { logVerbose } from "../../globals.js";
+import {
+  buildWeixinScopedCaptureCandidate,
+  WEIXIN_SCOPED_CAPTURE_SOURCE,
+} from "../../memory-lifecycle/capture-candidates.js";
+import { captureAndStageMemoryLifecycleCandidates } from "../../memory-lifecycle/capture.js";
 import type { TemplateContext } from "../templating.js";
-import { isSilentReplyPrefixText, isSilentReplyText, SILENT_REPLY_TOKEN } from "../tokens.js";
+import {
+  isSilentReplyPrefixText,
+  isSilentReplyText,
+  SILENT_REPLY_TOKEN,
+  stripSilentToken,
+} from "../tokens.js";
 import type { ReplyPayload } from "../types.js";
 import { resolveModelFallbackOptions, resolveRunAuthProfile } from "./agent-runner-utils.js";
 import { enqueueFollowupRun, type FollowupRun, type QueueSettings } from "./queue.js";
@@ -133,8 +144,9 @@ function buildWeixinScopedMemoryCaptureSystemPrompt(params: {
 }): string {
   return [
     "Weixin DM scoped memory capture turn.",
-    `Write only to ${params.targetRelativePath} (exposed in Project Context as ${WEIXIN_DM_SCOPED_MEMORY_BOOTSTRAP_NAME}).`,
-    "Append concise durable notes only; do not overwrite or rewrite existing content.",
+    `Return durable user-scoped memory that the host will append to ${params.targetRelativePath} (exposed in Project Context as ${WEIXIN_DM_SCOPED_MEMORY_BOOTSTRAP_NAME}).`,
+    "Do not call tools or try to write files directly.",
+    "Reply with concise markdown bullets only.",
     "Do not write DM-specific notes into shared MEMORY.md.",
     "Store only stable user-specific memory: preferences, defaults, principles, persona/profile facts, project continuity, constraints, and follow-up expectations.",
     "Skip transient asks, one-off chatter, secrets, and low-confidence guesses.",
@@ -154,10 +166,10 @@ export function buildWeixinScopedMemoryCapturePrompt(params: {
   const { timeLine } = resolveCronStyleNow(params.cfg ?? {}, nowMs);
   const sections = [
     "Review the just-finished Weixin direct-message turn and capture only durable, user-specific memory.",
-    `Target file: ${params.targetRelativePath}`,
+    `Target scope file: ${params.targetRelativePath}`,
     "Rules:",
-    "- Write only to this DM-scoped memory file.",
-    "- Append concise bullets under Durable Notes; do not overwrite existing content.",
+    "- Return concise markdown bullets only; the host will persist them.",
+    "- Do not call tools or write files directly.",
     "- Keep only durable facts: preferences, defaults, principles, persona/profile facts, ongoing goals/projects, stable constraints, and future follow-up expectations.",
     "- Do not store transient troubleshooting noise, one-off requests, secrets, or low-confidence guesses.",
     "- If nothing durable changed, reply with NO_REPLY.",
@@ -258,6 +270,22 @@ export function resolveWeixinScopedMemoryCaptureCandidate(params: {
   };
 }
 
+function extractPersistableCaptureText(payloads: ReplyPayload[] | undefined): string | null {
+  const visibleParts = (payloads ?? [])
+    .filter((payload) => !payload.isError && !payload.isReasoning)
+    .map((payload) => sanitizeUserFacingText(payload.text ?? "").trim())
+    .filter(Boolean)
+    .map((text) => stripSilentToken(text, SILENT_REPLY_TOKEN))
+    .filter(Boolean)
+    .filter((text) => !isSilentReplyText(text, SILENT_REPLY_TOKEN))
+    .filter((text) => !isSilentReplyPrefixText(text, SILENT_REPLY_TOKEN));
+  if (visibleParts.length === 0) {
+    return null;
+  }
+  const joined = visibleParts.join("\n").trim();
+  return joined || null;
+}
+
 async function cleanupMemoryCaptureSessionFiles(params: {
   followupRun: FollowupRun;
   resolvedSessionId?: string;
@@ -282,6 +310,7 @@ async function cleanupMemoryCaptureSessionFiles(params: {
 export async function runWeixinScopedMemoryCaptureTurn(queued: FollowupRun): Promise<void> {
   const runId = crypto.randomUUID();
   try {
+    const targetRelativePath = resolveWeixinDmScopedMemoryRelativePath(queued.run.sessionKey);
     const fallbackResult = await runWithModelFallback({
       ...resolveModelFallbackOptions(queued.run),
       runId,
@@ -291,8 +320,10 @@ export async function runWeixinScopedMemoryCaptureTurn(queued: FollowupRun): Pro
           allowGatewaySubagentBinding: true,
           sessionId: queued.run.sessionId,
           sessionKey: queued.run.sessionKey,
+          activeProjectId: queued.run.activeProjectId,
           agentId: queued.run.agentId,
           trigger: "memory",
+          memoryFlushWritePath: targetRelativePath,
           messageProvider: queued.run.messageProvider,
           agentAccountId: queued.run.agentAccountId,
           groupId: queued.run.groupId,
@@ -310,6 +341,7 @@ export async function runWeixinScopedMemoryCaptureTurn(queued: FollowupRun): Pro
           skillsSnapshot: queued.run.skillsSnapshot,
           prompt: queued.prompt,
           extraSystemPrompt: queued.run.extraSystemPrompt,
+          disableTools: true,
           ownerNumbers: queued.run.ownerNumbers,
           enforceFinalTag: queued.run.enforceFinalTag,
           provider,
@@ -329,6 +361,39 @@ export async function runWeixinScopedMemoryCaptureTurn(queued: FollowupRun): Pro
         return result;
       },
     });
+    const captureText = extractPersistableCaptureText(fallbackResult.result.payloads);
+    if (captureText && queued.run.workspaceDir && targetRelativePath) {
+      const createdAt = new Date().toISOString();
+      const candidateId = crypto.randomUUID();
+      const fallbackCandidate = buildWeixinScopedCaptureCandidate({
+        id: candidateId,
+        sourceRef: queued.run.sessionId,
+        sessionKey: queued.run.sessionKey,
+        agentId: queued.run.agentId,
+        workspaceDir: queued.run.workspaceDir,
+        createdAt,
+        captureText,
+        relativePath: targetRelativePath,
+        title: "Weixin Durable User Memory",
+      });
+      await captureAndStageMemoryLifecycleCandidates({
+        cfg: queued.run.config,
+        workspaceDir: queued.run.workspaceDir,
+        agentId: queued.run.agentId,
+        sessionKey: queued.run.sessionKey,
+        source: WEIXIN_SCOPED_CAPTURE_SOURCE,
+        reason: "turn-capture",
+        metadata: {
+          candidateId,
+          createdAt,
+          sourceRef: queued.run.sessionId,
+          relativePath: targetRelativePath,
+          title: "Weixin Durable User Memory",
+          captureText,
+        },
+        fallbackCandidates: fallbackCandidate ? [fallbackCandidate] : [],
+      });
+    }
     await cleanupMemoryCaptureSessionFiles({
       followupRun: queued,
       resolvedSessionId: fallbackResult.result.meta?.agentMeta?.sessionId,

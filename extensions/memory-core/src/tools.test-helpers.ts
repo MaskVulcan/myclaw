@@ -13,10 +13,12 @@ export function createDefaultMemoryToolConfig(): OpenClawConfig {
 export function createMemorySearchToolOrThrow(params?: {
   config?: OpenClawConfig;
   agentSessionKey?: string;
+  activeProjectId?: string;
 }) {
   const tool = createMemorySearchTool({
     config: params?.config ?? createDefaultMemoryToolConfig(),
     ...(params?.agentSessionKey ? { agentSessionKey: params.agentSessionKey } : {}),
+    ...(params?.activeProjectId ? { activeProjectId: params.activeProjectId } : {}),
   });
   if (!tool) {
     throw new Error("tool missing");
@@ -26,8 +28,16 @@ export function createMemorySearchToolOrThrow(params?: {
 
 export function createMemoryGetToolOrThrow(
   config: OpenClawConfig = createDefaultMemoryToolConfig(),
+  params?: {
+    agentSessionKey?: string;
+    activeProjectId?: string;
+  },
 ) {
-  const tool = createMemoryGetTool({ config });
+  const tool = createMemoryGetTool({
+    config,
+    ...(params?.agentSessionKey ? { agentSessionKey: params.agentSessionKey } : {}),
+    ...(params?.activeProjectId ? { activeProjectId: params.activeProjectId } : {}),
+  });
   if (!tool) {
     throw new Error("tool missing");
   }

@@ -38,6 +38,7 @@ import { handleGatewayPostJsonEndpoint } from "./http-endpoint-helpers.js";
 import {
   getBearerToken,
   getHeader,
+  resolveActiveProjectIdFromHeader,
   resolveAgentIdForRequest,
   resolveGatewayRequestContext,
   resolveOpenAiCompatModelOverride,
@@ -73,6 +74,7 @@ type ResponseSessionScope = {
   authSubject: string;
   agentId: string;
   requestedSessionKey?: string;
+  activeProjectId?: string;
 };
 
 type ResponseSessionEntry = ResponseSessionScope & {
@@ -85,10 +87,12 @@ const responseSessionMap = new Map<string, ResponseSessionEntry>();
 function normalizeResponseSessionScope(scope: ResponseSessionScope): ResponseSessionScope {
   const authSubject = scope.authSubject.trim();
   const requestedSessionKey = scope.requestedSessionKey?.trim();
+  const activeProjectId = scope.activeProjectId?.trim();
   return {
     authSubject,
     agentId: scope.agentId,
     requestedSessionKey: requestedSessionKey || undefined,
+    activeProjectId: activeProjectId || undefined,
   };
 }
 
@@ -118,6 +122,7 @@ function createResponseSessionScope(params: {
     authSubject: resolveResponseSessionAuthSubject({ req: params.req, auth: params.auth }),
     agentId: params.agentId,
     requestedSessionKey: getHeader(params.req, "x-openclaw-session-key"),
+    activeProjectId: resolveActiveProjectIdFromHeader(params.req),
   });
 }
 
@@ -128,7 +133,8 @@ function matchesResponseSessionScope(
   return (
     entry.authSubject === scope.authSubject &&
     entry.agentId === scope.agentId &&
-    entry.requestedSessionKey === scope.requestedSessionKey
+    entry.requestedSessionKey === scope.requestedSessionKey &&
+    entry.activeProjectId === scope.activeProjectId
   );
 }
 
@@ -415,6 +421,7 @@ async function runResponsesAgentCommand(params: {
   sessionKey: string;
   runId: string;
   messageChannel: string;
+  activeProjectId?: string;
   deps: ReturnType<typeof createDefaultDeps>;
 }) {
   return agentCommandFromIngress(
@@ -429,6 +436,7 @@ async function runResponsesAgentCommand(params: {
       runId: params.runId,
       deliver: false,
       messageChannel: params.messageChannel,
+      activeProjectId: params.activeProjectId,
       bestEffortDeliver: false,
       // HTTP API callers are authenticated operator clients for this gateway context.
       senderIsOwner: true,
@@ -645,6 +653,7 @@ export async function handleOpenResponsesHttpRequest(
   );
   const sessionKey = previousSessionKey ?? resolved.sessionKey;
   const messageChannel = resolved.messageChannel;
+  const activeProjectId = responseSessionScope.activeProjectId;
 
   // Build prompt from input
   const prompt = buildAgentPrompt(payload.input);
@@ -694,6 +703,7 @@ export async function handleOpenResponsesHttpRequest(
         sessionKey,
         runId: responseId,
         messageChannel,
+        activeProjectId,
         deps,
       });
 
@@ -946,6 +956,7 @@ export async function handleOpenResponsesHttpRequest(
         sessionKey,
         runId: responseId,
         messageChannel,
+        activeProjectId,
         deps,
       });
 

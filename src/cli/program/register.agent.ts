@@ -25,6 +25,7 @@ export function registerAgentCommands(program: Command, args: { agentChannelOpti
     .description("Run an agent turn via the Gateway (use --local for embedded)")
     .requiredOption("-m, --message <text>", "Message body for the agent")
     .option("-t, --to <number>", "Recipient number in E.164 used to derive the session key")
+    .option("--project <id>", "Explicit active project scope for recall and memory capture")
     .option("--session-id <id>", "Use an explicit session id")
     .option("--agent <id>", "Agent id (overrides routing bindings)")
     .option("--thinking <level>", "Thinking level: off | minimal | low | medium | high | xhigh")
@@ -68,6 +69,10 @@ ${formatHelpExamples([
     'openclaw agent --agent ops --message "Generate report" --deliver --reply-channel slack --reply-to "#reports"',
     "Send reply to a different channel/target.",
   ],
+  [
+    'openclaw agent --agent ops --project apollo --message "Summarize current blockers"',
+    "Run with an explicit project memory scope.",
+  ],
 ])}
 
 ${theme.muted("Docs:")} ${formatDocsLink("/cli/agent", "docs.openclaw.ai/cli/agent")}`,
@@ -77,8 +82,12 @@ ${theme.muted("Docs:")} ${formatDocsLink("/cli/agent", "docs.openclaw.ai/cli/age
       setVerbose(verboseLevel === "on");
       // Build default deps (keeps parity with other commands; future-proofing).
       const deps = createDefaultDeps();
+      const cliOpts = {
+        ...opts,
+        activeProjectId: typeof opts.project === "string" ? opts.project : undefined,
+      };
       await runCommandWithRuntime(defaultRuntime, async () => {
-        await agentCliCommand(opts, defaultRuntime, deps);
+        await agentCliCommand(cliOpts, defaultRuntime, deps);
       });
     });
 

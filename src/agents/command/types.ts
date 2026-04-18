@@ -33,6 +33,8 @@ export type AgentRunContext = {
 
 export type AgentCommandOpts = {
   message: string;
+  /** Explicit runtime-bound project scope for project-scoped recall and memory capture. */
+  activeProjectId?: string;
   /** Optional image attachments for multimodal messages. */
   images?: ImageContent[];
   /** Optional client-provided tools (OpenResponses hosted tools). */

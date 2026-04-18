@@ -141,6 +141,7 @@ describe("OpenAI-compatible HTTP API (e2e)", () => {
     const getFirstAgentCall = () =>
       (agentCommand.mock.calls[0] as unknown[] | undefined)?.[0] as
         | {
+            activeProjectId?: string;
             sessionKey?: string;
             message?: string;
             extraSystemPrompt?: string;
@@ -197,6 +198,18 @@ describe("OpenAI-compatible HTTP API (e2e)", () => {
           headers: { "x-openclaw-agent-id": "beta" },
           matcher: /^agent:beta:/,
         });
+      }
+
+      {
+        mockAgentOnce([{ text: "hello" }]);
+        const res = await postChatCompletions(
+          port,
+          { model: "openclaw", messages: [{ role: "user", content: "hi" }] },
+          { "x-openclaw-project-id": "apollo" },
+        );
+        expect(res.status).toBe(200);
+        expect(getFirstAgentCall()?.activeProjectId).toBe("apollo");
+        await res.text();
       }
 
       {

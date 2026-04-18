@@ -1,3 +1,5 @@
+import fs from "node:fs/promises";
+import path from "node:path";
 import { vi } from "vitest";
 
 export type SearchImpl = () => Promise<unknown[]>;
@@ -37,6 +39,38 @@ const getMemorySearchManagerMock = vi.fn(async () => ({ manager: stubManager }))
 const readAgentMemoryFileMock = vi.fn(
   async (params: MemoryReadParams) => await readFileImpl(params),
 );
+const appendAgentWorkspaceFileMock = vi.fn(
+  async ({
+    cfg,
+    agentId,
+    relativePath,
+    data,
+    encoding,
+  }: {
+    cfg?: { agents?: { list?: Array<{ id?: string; default?: boolean; workspace?: string }> } };
+    agentId?: string;
+    relativePath: string;
+    data: string | Buffer;
+    encoding?: BufferEncoding;
+  }) => {
+    const agents = cfg?.agents?.list ?? [];
+    const match =
+      agents.find((entry) => entry?.id === agentId) ??
+      agents.find((entry) => entry?.default) ??
+      agents[0];
+    const workspaceDir = match?.workspace?.trim();
+    if (!workspaceDir) {
+      return;
+    }
+    const absolutePath = path.join(workspaceDir, relativePath);
+    await fs.mkdir(path.dirname(absolutePath), { recursive: true });
+    await fs.appendFile(
+      absolutePath,
+      data,
+      encoding ?? (typeof data === "string" ? "utf-8" : undefined),
+    );
+  },
+);
 
 vi.mock("../../extensions/memory-core/src/memory/index.js", () => ({
   getMemorySearchManager: getMemorySearchManagerMock,
@@ -57,6 +91,7 @@ vi.mock("../../extensions/memory-core/src/tools.runtime.js", () => ({
   }),
   getMemorySearchManager: getMemorySearchManagerMock,
   readAgentMemoryFile: readAgentMemoryFileMock,
+  appendAgentWorkspaceFile: appendAgentWorkspaceFileMock,
 }));
 
 export function setMemoryBackend(next: MemoryBackend): void {
@@ -92,4 +127,8 @@ export function getMemorySearchManagerMockCalls(): number {
 
 export function getReadAgentMemoryFileMockCalls(): number {
   return readAgentMemoryFileMock.mock.calls.length;
+}
+
+export function getAppendAgentWorkspaceFileMockCalls(): number {
+  return appendAgentWorkspaceFileMock.mock.calls.length;
 }

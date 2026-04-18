@@ -107,6 +107,20 @@ describe("agentCliCommand", () => {
     });
   });
 
+  it("forwards explicit activeProjectId to gateway agent calls", async () => {
+    await withTempStore(async () => {
+      mockGatewaySuccessReply();
+
+      await agentCliCommand({ message: "hi", to: "+1555", activeProjectId: "apollo" }, runtime);
+
+      expect(callGateway).toHaveBeenCalledTimes(1);
+      const request = vi.mocked(callGateway).mock.calls[0]?.[0] as {
+        params?: { activeProjectId?: string };
+      };
+      expect(request.params?.activeProjectId).toBe("apollo");
+    });
+  });
+
   it("falls back to embedded agent when gateway fails", async () => {
     await withTempStore(async () => {
       vi.mocked(callGateway).mockRejectedValue(new Error("gateway not connected"));
@@ -136,6 +150,24 @@ describe("agentCliCommand", () => {
       expect(callGateway).not.toHaveBeenCalled();
       expect(agentCommand).toHaveBeenCalledTimes(1);
       expect(runtime.log).toHaveBeenCalledWith("local");
+    });
+  });
+
+  it("forwards explicit activeProjectId to local agent runs", async () => {
+    await withTempStore(async () => {
+      mockLocalAgentReply();
+
+      await agentCliCommand(
+        { message: "hi", to: "+1555", activeProjectId: "apollo", local: true },
+        runtime,
+      );
+
+      expect(callGateway).not.toHaveBeenCalled();
+      expect(agentCommand).toHaveBeenCalledTimes(1);
+      const request = vi.mocked(agentCommand).mock.calls[0]?.[0] as {
+        activeProjectId?: string;
+      };
+      expect(request.activeProjectId).toBe("apollo");
     });
   });
 });

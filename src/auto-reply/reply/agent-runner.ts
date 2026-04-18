@@ -19,6 +19,7 @@ import { emitAgentEvent } from "../../infra/agent-events.js";
 import { emitDiagnosticEvent, isDiagnosticsEnabled } from "../../infra/diagnostic-events.js";
 import { generateSecureUuid } from "../../infra/secure-random.js";
 import { enqueueSystemEvent } from "../../infra/system-events.js";
+import { captureTurnInteractionToMemory } from "../../memory-lifecycle/turn-capture.js";
 import { defaultRuntime } from "../../runtime.js";
 import { estimateUsageCost, resolveModelCostConfig } from "../../utils/usage-format.js";
 import {
@@ -28,6 +29,7 @@ import {
 } from "../fallback-state.js";
 import type { OriginatingChannelType, TemplateContext } from "../templating.js";
 import { resolveResponseUsageMode, type VerboseLevel } from "../thinking.js";
+import { isSilentReplyPrefixText, isSilentReplyText, SILENT_REPLY_TOKEN } from "../tokens.js";
 import type { GetReplyOptions, ReplyPayload } from "../types.js";
 import { runAgentTurnWithFallback } from "./agent-runner-execution.js";
 import {
@@ -66,6 +68,18 @@ import type { TypingController } from "./typing.js";
 import { maybeEnqueueWeixinScopedMemoryCapture } from "./weixin-scoped-memory-capture.js";
 
 const BLOCK_REPLY_SEND_TIMEOUT_MS = 15_000;
+
+function collectVisibleAssistantReplyText(payloads: ReplyPayload[]): string {
+  return payloads
+    .filter((payload) => !payload.isError && !payload.isReasoning)
+    .map((payload) => (typeof payload.text === "string" ? payload.text.trim() : ""))
+    .filter(Boolean)
+    .filter(
+      (text) => !isSilentReplyText(text, SILENT_REPLY_TOKEN) && !isSilentReplyPrefixText(text),
+    )
+    .join("\n\n")
+    .trim();
+}
 
 export async function runReplyAgent(params: {
   commandBody: string;
@@ -569,6 +583,27 @@ export async function runReplyAgent(params: {
       sessionCtx,
       payloads: payloadArray,
     });
+
+    if (!isHeartbeat && followupRun.run.workspaceDir) {
+      try {
+        await captureTurnInteractionToMemory({
+          cfg,
+          workspaceDir: followupRun.run.workspaceDir,
+          agentId: followupRun.run.agentId,
+          sessionKey: followupRun.run.sessionKey,
+          sessionCtx,
+          activeProjectId: followupRun.run.activeProjectId,
+          sourceRef: followupRun.messageId ?? runResult.meta?.agentMeta?.runId,
+          userText:
+            typeof sessionCtx.BodyStripped === "string" ? sessionCtx.BodyStripped : sessionCtx.Body,
+          replyToText:
+            typeof sessionCtx.ReplyToBody === "string" ? sessionCtx.ReplyToBody : undefined,
+          assistantText: collectVisibleAssistantReplyText(payloadArray),
+        });
+      } catch (err) {
+        defaultRuntime.error(`turn memory capture failed: ${String(err)}`);
+      }
+    }
 
     // Drain any late tool/block deliveries before deciding there's "nothing to send".
     // Otherwise, a late typing trigger (e.g. from a tool callback) can outlive the run and

@@ -1,3 +1,5 @@
+import { resolveAgentWorkspaceDir } from "../../../src/agents/agent-scope.js";
+import { captureLearningObservationToMemory } from "../../../src/memory-lifecycle/learning-capture.js";
 import { type OpenClawConfig, type RuntimeEnv } from "../runtime-api.js";
 import type { MSTeamsConversationStore } from "./conversation-store.js";
 import { buildFeedbackEvent, runFeedbackReflection } from "./feedback-reflection.js";
@@ -292,6 +294,54 @@ async function handleFeedbackInvoke(
     });
   } catch {
     // Best effort
+  }
+
+  if (isNegative) {
+    try {
+      const workspaceDir = resolveAgentWorkspaceDir(deps.cfg, route.agentId);
+      await captureLearningObservationToMemory({
+        cfg: deps.cfg,
+        workspaceDir,
+        agentId: route.agentId,
+        sessionKey: route.sessionKey,
+        category: "error",
+        title: "Negative User Feedback",
+        text: [
+          "User gave negative feedback on an assistant response in Microsoft Teams.",
+          `Message ID: ${messageId}`,
+          `Conversation ID: ${conversationId}`,
+          userComment ? "" : undefined,
+          userComment ? `Comment: ${userComment}` : undefined,
+        ]
+          .filter((line): line is string => Boolean(line))
+          .join("\n"),
+        sourceRef: `msteams-feedback:${messageId}`,
+        scope: isDirectMessage
+          ? {
+              visibility: "private",
+              channelId: "msteams",
+              userId: senderId,
+              chatId: senderId,
+              sessionKey: route.sessionKey,
+            }
+          : {
+              visibility: "group",
+              channelId: "msteams",
+              chatId: conversationId,
+              sessionKey: route.sessionKey,
+            },
+        tags: ["feedback", "msteams", "negative-feedback", "thumbs-down"],
+        evidence: userComment ? [`User comment: ${userComment}`] : undefined,
+        metadata: {
+          feedbackValue: feedbackEvent.value,
+          messageId,
+          conversationId,
+          userComment,
+        },
+      });
+    } catch (err) {
+      deps.log.debug?.("failed to capture negative feedback learning", { error: String(err) });
+    }
   }
 
   // Build conversation reference for proactive messages (ack + reflection follow-up)

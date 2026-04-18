@@ -120,6 +120,7 @@ export function buildAfterTurnRuntimeContext(params: {
   attempt: Pick<
     EmbeddedRunAttemptParams,
     | "sessionKey"
+    | "activeProjectId"
     | "messageChannel"
     | "messageProvider"
     | "agentAccountId"
@@ -144,6 +145,7 @@ export function buildAfterTurnRuntimeContext(params: {
 }): Partial<CompactEmbeddedPiSessionParams> {
   return buildEmbeddedCompactionRuntimeContext({
     sessionKey: params.attempt.sessionKey,
+    activeProjectId: params.attempt.activeProjectId,
     messageChannel: params.attempt.messageChannel,
     messageProvider: params.attempt.messageProvider,
     agentAccountId: params.attempt.agentAccountId,
